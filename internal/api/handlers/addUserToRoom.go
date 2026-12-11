@@ -81,7 +81,7 @@ func (h *Handler) AddUsersToRoom(c echo.Context) error {
 	h.logg.Info("user added to room", zap.String("roomID", roomID), zap.String("memberFP", memberFP), zap.Int64("newEpoch", newEpoch))
 
 	liveRoom := h.hub.GetRoom(roomID)
-	h.broadcastRoomUpdated(roomID, newEpoch, liveRoom)
+	h.BroadcastRoomUpdated(roomID, newEpoch, liveRoom)
 
 	// Build member list from DB (authoritative, already updated) to avoid
 	// the async hub race and the hub-only-tracks-online-members limitation.

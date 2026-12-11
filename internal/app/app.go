@@ -69,7 +69,7 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 	if g.MaxUses() > 0 {
 		maxUsesStr = fmt.Sprintf("max %d", g.MaxUses())
 	}
-	logg.Info("gate initialized", zap.String("key", g.Key()), zap.String("max_uses", maxUsesStr))
+	logg.Info("gate initialized", zap.String("max_uses", maxUsesStr))
 
 	healthSvc := service.NewHealthService(healthRepo, logg)
 	gateSvc := service.NewGateService(g, sessionStore, userRepo, logg)
@@ -108,9 +108,8 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 	})
 	go mainHub.Run()
 
-	startEventConsumer(mainHub, roomSvc, msgSvc, logg)
-
 	handler := handlers.NewHandler(services, mainHub, sessionStore, logg, nonceStore)
+	startEventConsumer(mainHub, handler, roomSvc, msgSvc, logg)
 	srv := server.New(cfg, handler, sessionStore, nonceStore)
 
 	return &App{

@@ -63,7 +63,7 @@ func (r *MessageRepository) GetByRoom(roomID string, limit, offset int) ([]*Mess
 		`SELECT id, room_id, sender_fp, epoch, type, ciphertext, signature, sig_timestamp, sig_nonce, created_at
 		 FROM messages
 		 WHERE room_id = ?
-		 ORDER BY created_at DESC
+		 ORDER BY created_at DESC, rowid DESC
 		 LIMIT ? OFFSET ?`,
 		roomID, limit, offset,
 	)

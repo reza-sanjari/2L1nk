@@ -39,7 +39,7 @@ func TestDuplicateConnectionAndSlowClient(t *testing.T) {
 	a := testUser("fp1")
 	h.RegisterUser <- a
 	resp := make(chan string)
-	h.RegisterRoom <- CreateRoomRequest{Host: &session.User{PublicKeyFingerprint: "fp1"}, GroupName: "g", ResponseChan: resp}
+	h.RegisterRoom <- CreateRoomRequest{RoomID: "r1", Host: &session.User{PublicKeyFingerprint: "fp1"}, GroupName: "g", ResponseChan: resp}
 	roomID := <-resp
 	if roomID == "" {
 		t.Fatal("room not created")

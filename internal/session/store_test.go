@@ -42,9 +42,6 @@ func TestStoreAddAndGet(t *testing.T) {
 	if got.Username != user.Username {
 		t.Fatalf("expected Username %q, got %q", user.Username, got.Username)
 	}
-	if !store.UsernameExists("alice") {
-		t.Fatal("expected username to be marked as existing")
-	}
 }
 
 func TestStoreGet_UnknownSession(t *testing.T) {
@@ -59,7 +56,7 @@ func TestStoreGet_UnknownSession(t *testing.T) {
 	}
 }
 
-func TestStoreRemove_RemovesSessionAndUsername(t *testing.T) {
+func TestStoreRemove_RemovesSession(t *testing.T) {
 	store := NewStore()
 	user := newTestUser("session-1", "alice")
 
@@ -72,9 +69,6 @@ func TestStoreRemove_RemovesSessionAndUsername(t *testing.T) {
 	}
 	if got != nil {
 		t.Fatal("expected removed session to return nil user")
-	}
-	if store.UsernameExists("alice") {
-		t.Fatal("expected username to be removed as well")
 	}
 }
 

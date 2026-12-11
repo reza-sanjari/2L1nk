@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-type BroadcastRequest struct {
-	Room     *Room
-	Envelope WSMessageEnvelope
-}
-
 type WSMessageEnvelope struct {
 	Sender  *User              `json:"-"` // server-only
 	Type    models.WSEventType `json:"type"`
@@ -123,20 +118,6 @@ type MessagesPurgedPayload struct {
 // PurgeRequest asks the hub to broadcast a messages_purged event to all active rooms the user is a member of.
 type PurgeRequest struct {
 	SenderFP string
-}
-
-type LoadRoomAndDeliverRequest struct {
-	RoomID   string
-	RoomName string
-	HostFP   string
-	Epoch    int64
-	Members  []MemberKeyInfo
-	Message  WSMessageEnvelope
-}
-
-type SendErrorRequest struct {
-	UserFP  string
-	Message string
 }
 
 // PendingRotation tracks an in-progress key rotation for a room.

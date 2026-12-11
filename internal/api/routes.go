@@ -57,9 +57,6 @@ func RegisterRoutes(e *echo.Echo, h *handlers.Handler, store *session.Store, ns 
 
 	api.GET("/ws", h.Ws)
 
-	test := api.Group("/test")
-	test.POST("/rooms", h.TestRooms)
-
 	protected := api.Group("", AuthMiddleware(store, ns))
 
 	protected.POST("/rooms", h.NewRoom)

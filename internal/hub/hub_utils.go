@@ -47,22 +47,6 @@ func (h *Hub) sendMessageToRoom(targetRoom *Room, data []byte) {
 	}
 }
 
-func (h *Hub) GetUsers() []UserStatus {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	var users []UserStatus
-
-	for _, user := range h.Users {
-		users = append(users, UserStatus{
-			Username:    user.Username,
-			Fingerprint: user.Fingerprint,
-			Online:      true,
-		})
-	}
-
-	return users
-}
-
 // roomHostInfo builds a RoomMemberInfo for the host, safe when Host is nil.
 func roomHostInfo(room *Room) RoomMemberInfo {
 	info := RoomMemberInfo{
@@ -163,16 +147,6 @@ func (h *Hub) GetUserRooms(userFingerprint string) []UserRoomInfo {
 	}
 
 	return rooms
-}
-
-// GetPendingRotation returns the pending rotation for a room, or nil if none.
-func (h *Hub) GetPendingRotation(roomID string) *PendingRotation {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	if room, ok := h.Rooms[roomID]; ok {
-		return room.PendingRotation
-	}
-	return nil
 }
 
 // GetMemberRooms returns the IDs of all hub rooms where fp appears in MemberModes

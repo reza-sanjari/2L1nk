@@ -5,11 +5,8 @@ import "2L1nk/internal/models"
 type HubEventType string
 
 const (
-	HubEventRoomCreated          HubEventType = "room_created"
 	HubEventMessageCreated       HubEventType = "message_created"
-	HubEventRoomOffline          HubEventType = "room_offline"
 	HubEventKeyRotationTriggered HubEventType = "key_rotation_triggered"
-	HubEventEpochKeysSubmitted   HubEventType = "epoch_keys_submitted"
 	HubEventHostTransferred      HubEventType = "host_transferred"
 	HubEventRoomUpdated          HubEventType = "room_updated"
 )
@@ -40,22 +37,10 @@ type MessageCreatedPayload struct {
 	CreatedAt    int64
 }
 
-type RoomOfflinePayload struct {
-	RoomID   string
-	SenderFP string
-	Message  WSMessageEnvelope
-}
-
 type KeyRotationTriggeredPayload struct {
 	RoomID       string
 	Epoch        int64
 	KeyCreatorFP string
-}
-
-type EpochKeysSubmittedPayload struct {
-	RoomID string
-	Epoch  int64
-	Keys   []KeySlotEntry
 }
 
 type HostTransferredPayload struct {

@@ -48,9 +48,9 @@ func buildOnlineSet(members []service.MemberWithMode, h *hub.Hub) map[string]boo
 	return online
 }
 
-// broadcastRoomUpdated sends a room_updated WS event to all online members.
+// BroadcastRoomUpdated sends a room_updated WS event to all online members.
 // Uses DB as the authoritative member source for both persistent and ephemeral users.
-func (h *Handler) broadcastRoomUpdated(roomID string, epoch int64, liveRoom *hub.UserRoomInfo) {
+func (h *Handler) BroadcastRoomUpdated(roomID string, epoch int64, liveRoom *hub.UserRoomInfo) {
 	if liveRoom == nil {
 		return // room is offline; no one to notify
 	}

@@ -24,8 +24,6 @@ help:
 	@echo "Testing:"
 	@echo "  make test           - Run all tests with race detector"
 	@echo "  make test-verbose   - Run all tests with race detector and verbose output"
-	@echo "  make test-api       - Run API tests only"
-	@echo "  make test-db        - Run DB tests only"
 	@echo ""
 	@echo "Coverage:"
 	@echo "  make coverage       - Show test coverage in terminal"
@@ -126,14 +124,6 @@ test:
 .PHONY: test-verbose
 test-verbose:
 	$(GO) test -race -v ./...
-
-.PHONY: test-api
-test-api:
-	$(GO) test ./tests/api -v
-
-.PHONY: test-db
-test-db:
-	$(GO) test ./tests/db -v
 
 # ==========================
 # Coverage

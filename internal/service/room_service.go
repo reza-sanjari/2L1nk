@@ -21,7 +21,6 @@ type RoomRepository interface {
 	UpdateHostFP(roomID, newHostFP string) error
 	UpdateEpochAndKeyCreator(roomID string, epoch int64, keyCreatorFP string) error
 	StoreKeySlots(slots []infradb.KeySlotRecord) error
-	GetKeySlotsByRecipient(recipientFP string) ([]infradb.KeySlotRecord, error)
 	GetKeySlotsByRoomAndRecipient(roomID, recipientFP string, limit, offset int) ([]infradb.KeySlotRecord, error)
 	DeleteKeySlots(roomID string) error
 	HasKeySlots(roomID string, epoch int64) (bool, error)
@@ -87,10 +86,6 @@ func (s *RoomService) UpdateEpochAndKeyCreator(roomID string, epoch int64, keyCr
 
 func (s *RoomService) StoreKeySlots(slots []infradb.KeySlotRecord) error {
 	return s.repo.StoreKeySlots(slots)
-}
-
-func (s *RoomService) GetKeySlotsByRecipient(fp string) ([]infradb.KeySlotRecord, error) {
-	return s.repo.GetKeySlotsByRecipient(fp)
 }
 
 func (s *RoomService) GetKeySlotsByRoom(roomID, recipientFP string, limit, offset int) ([]infradb.KeySlotRecord, error) {

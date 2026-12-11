@@ -146,7 +146,7 @@ func (g *Gate) Validate(candidate string) (bool, error) {
 			return false, fmt.Errorf("gate validate: auto-rotate: %w", err)
 		}
 		if g.log != nil {
-			g.log.Info("gate key auto-rotated after reaching max uses", zap.String("new_key", g.key))
+			g.log.Info("gate key auto-rotated after reaching max uses")
 		}
 	}
 
@@ -189,7 +189,7 @@ func (g *Gate) Rotate() error {
 		return err
 	}
 	if g.log != nil {
-		g.log.Info("gate key rotated", zap.String("new_key", g.key))
+		g.log.Info("gate key rotated")
 	}
 	return nil
 }
@@ -209,7 +209,7 @@ func (g *Gate) SetKey(key string, maxUses int) error {
 	g.maxUses = maxUses
 	g.useCount = 0
 	if g.log != nil {
-		g.log.Info("gate key set to custom value", zap.String("key", key))
+		g.log.Info("gate key set to custom value")
 	}
 	return nil
 }

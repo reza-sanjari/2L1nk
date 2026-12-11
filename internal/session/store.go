@@ -21,14 +21,12 @@ type User struct {
 type Store struct {
 	mu        sync.RWMutex
 	sessions  map[string]*User
-	usernames map[string]bool
 	createdAt map[string]time.Time
 }
 
 func NewStore() *Store {
 	s := &Store{
 		sessions:  make(map[string]*User),
-		usernames: make(map[string]bool),
 		createdAt: make(map[string]time.Time),
 	}
 	go s.cleanup()
@@ -39,7 +37,6 @@ func (s *Store) Add(user *User) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sessions[user.SessionID] = user
-	s.usernames[user.Username] = true
 	s.createdAt[user.SessionID] = time.Now()
 }
 
@@ -55,20 +52,11 @@ func (s *Store) Get(sessionID string) (*User, bool) {
 	return u, ok
 }
 
-func (s *Store) UsernameExists(username string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.usernames[username]
-}
-
 func (s *Store) Remove(sessionID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if u, ok := s.sessions[sessionID]; ok {
-		delete(s.usernames, u.Username)
-		delete(s.sessions, sessionID)
-		delete(s.createdAt, sessionID)
-	}
+	delete(s.sessions, sessionID)
+	delete(s.createdAt, sessionID)
 }
 
 func (s *Store) cleanup() {
@@ -79,10 +67,7 @@ func (s *Store) cleanup() {
 		now := time.Now()
 		for id, created := range s.createdAt {
 			if now.Sub(created) > sessionTTL {
-				if u, ok := s.sessions[id]; ok {
-					delete(s.usernames, u.Username)
-					delete(s.sessions, id)
-				}
+				delete(s.sessions, id)
 				delete(s.createdAt, id)
 			}
 		}

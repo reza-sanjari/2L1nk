@@ -222,32 +222,6 @@ func (r *RoomRepository) StoreKeySlots(slots []KeySlotRecord) error {
 	return nil
 }
 
-// GetKeySlotsByRecipient returns all stored key slots for a user across all rooms.
-// Used to re-deliver pending epoch keys when a persistent user reconnects.
-func (r *RoomRepository) GetKeySlotsByRecipient(recipientFP string) ([]KeySlotRecord, error) {
-	rows, err := r.db.Query(
-		`SELECT room_id, epoch, encrypted_key, created_at
-		 FROM room_key_slots
-		 WHERE recipient_fp = ?
-		 ORDER BY room_id, epoch`,
-		recipientFP,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("get key slots: %w", err)
-	}
-	defer rows.Close()
-
-	var slots []KeySlotRecord
-	for rows.Next() {
-		s := KeySlotRecord{RecipientFP: recipientFP}
-		if err := rows.Scan(&s.RoomID, &s.Epoch, &s.EncryptedKey, &s.CreatedAt); err != nil {
-			return nil, err
-		}
-		slots = append(slots, s)
-	}
-	return slots, rows.Err()
-}
-
 // GetKeySlotsByRoomAndRecipient returns stored key slots for a specific room and user,
 // ordered by epoch descending, with limit/offset pagination.
 func (r *RoomRepository) GetKeySlotsByRoomAndRecipient(roomID, recipientFP string, limit, offset int) ([]KeySlotRecord, error) {

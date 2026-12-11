@@ -92,8 +92,6 @@ func (h *Hub) handleInboundMessage(msg WSMessageEnvelope) {
 		h.handleMessageEnvelope(msg)
 	case models.Auth:
 		h.handleReAuth(msg)
-	case models.KeyRotationUpdate:
-		h.handleKeyRotationUpdate(msg)
 	case models.Signal:
 		h.handleSignal(msg)
 	case models.VoiceJoined:
@@ -275,11 +273,11 @@ func (h *Hub) handleReAuth(msg WSMessageEnvelope) {
 func (h *Hub) handleRegisterRoom(req CreateRoomRequest) {
 	roomHost := h.getUser(req.Host.PublicKeyFingerprint)
 	if roomHost == nil {
-		h.logg.Debug("host user not found", zap.String("sessionId", req.Host.SessionID))
+		h.logg.Debug("host user not found", zap.String("fingerprint", req.Host.PublicKeyFingerprint))
 		req.ResponseChan <- ""
 		return
 	}
-	roomID := uuid.NewString()
+	roomID := req.RoomID // already persisted by the caller
 	room := &Room{
 		Name:              req.GroupName,
 		RoomID:            roomID,
@@ -304,20 +302,9 @@ func (h *Hub) handleRegisterRoom(req CreateRoomRequest) {
 		zap.Int("activeRooms", len(h.Rooms)),
 	)
 
-	h.emit(HubEvent{
-		Type: HubEventRoomCreated,
-		Payload: RoomCreatedPayload{
-			RoomID:      roomID,
-			Name:        req.GroupName,
-			CreatorFP:   roomHost.Fingerprint,
-			CreatorMode: roomHost.Mode,
-			CreatedAt:   time.Now().Unix(),
-		},
-	})
-
 	// Broadcast epoch 0 rotation so the host can generate and submit the initial room key.
-	// emitEvent=true: the event consumer will persist epoch 0 + key creator.
-	h.broadcastRotation(room, true)
+	// The DB row already has epoch 0 and the host as key creator, so no event.
+	h.broadcastRotation(room, false)
 }
 
 func (h *Hub) handleRegisterUser(user *User) {
@@ -557,134 +544,6 @@ func (h *Hub) handleRestoreRoom(req RestoreRoomRequest) {
 	}
 }
 
-// handleLoadRoomAndDeliver creates a room (same as handleRestoreRoom) and then routes
-// the pending message. Used by the event consumer for Case 2 (message to offline room).
-func (h *Hub) handleLoadRoomAndDeliver(req LoadRoomAndDeliverRequest) {
-	room, exists := h.Rooms[req.RoomID]
-	if !exists {
-		hostPtr := h.getUser(req.HostFP)
-		hostName := req.HostFP
-		if hostPtr != nil {
-			hostName = hostPtr.Username
-		}
-		room = &Room{
-			Name:              req.RoomName,
-			RoomID:            req.RoomID,
-			Host:              hostPtr,
-			HostFP:            req.HostFP,
-			HostName:          hostName,
-			KeyCreatorFP:      req.HostFP,
-			Users:             make(map[string]*User),
-			Epoch:             req.Epoch,
-			MemberPublicKeys:  make(map[string]string),
-			MemberEd25519Keys: make(map[string]string),
-			MemberModes:       make(map[string]models.UserMode),
-		}
-		h.Rooms[req.RoomID] = room
-		h.logg.Info("room online",
-			zap.String("roomID", req.RoomID),
-			zap.String("roomName", req.RoomName),
-			zap.String("reason", "message delivery to offline room"),
-			zap.Int("activeRooms", len(h.Rooms)),
-		)
-	}
-	for _, m := range req.Members {
-		room.MemberPublicKeys[m.FP] = m.X25519PublicKey
-		room.MemberEd25519Keys[m.FP] = m.Ed25519PublicKey
-		room.MemberModes[m.FP] = m.Mode
-		if u := h.getUser(m.FP); u != nil {
-			room.Users[u.Fingerprint] = u
-			room.MemberPublicKeys[u.Fingerprint] = u.X25519PublicKey
-			room.MemberEd25519Keys[u.Fingerprint] = base64.StdEncoding.EncodeToString(u.Ed25519PublicKey)
-		}
-	}
-
-	// Route the pending message
-	if !h.isUserInRoom(req.Message.Sender, room) {
-		h.logg.Debug("pending message sender not in room, dropping", zap.String("roomID", req.RoomID))
-		return
-	}
-
-	// Same V-02 verification as the live path: signature must match the
-	// authenticated sender, or the message is dropped and not persisted.
-	var inbound InboundMessagePayload
-	if err := json.Unmarshal(req.Message.Payload, &inbound); err != nil {
-		h.logg.Warn("pending message payload unmarshal failed, dropping",
-			zap.String("roomID", req.RoomID), zap.Error(err))
-		return
-	}
-	if err := h.verifyMessageSignature(req.Message.Sender, &inbound); err != nil {
-		h.sendMessageAuthError(req.Message.Sender, req.RoomID, err)
-		h.logg.Warn("pending message rejected: signature verification failed",
-			zap.String("roomID", req.RoomID),
-			zap.String("senderFP", req.Message.Sender.Fingerprint),
-			zap.String("claimedSenderFP", inbound.SenderFP),
-			zap.Error(err),
-		)
-		return
-	}
-
-	outbound := OutboundMessagePayload{
-		RoomID:     inbound.RoomID,
-		Epoch:      inbound.Epoch,
-		Ciphertext: inbound.Ciphertext,
-		SenderFP:   req.Message.Sender.Fingerprint,
-		SenderName: req.Message.Sender.Username,
-		SenderMode: req.Message.Sender.Mode,
-		Timestamp:  inbound.Timestamp,
-		Nonce:      inbound.Nonce,
-		Signature:  inbound.Signature,
-	}
-	outboundPayload, err := json.Marshal(outbound)
-	if err != nil {
-		h.logg.Error("failed to marshal pending outbound payload", zap.Error(err))
-		return
-	}
-	data, err := json.Marshal(WSMessageEnvelope{
-		Type:    models.Message,
-		Payload: json.RawMessage(outboundPayload),
-	})
-	if err != nil {
-		h.logg.Error("failed to marshal pending outbound envelope", zap.Error(err))
-		return
-	}
-	h.sendMessageToRoom(room, data)
-
-	sigTs, _ := strconv.ParseInt(inbound.Timestamp, 10, 64)
-	h.emit(HubEvent{
-		Type: HubEventMessageCreated,
-		Payload: MessageCreatedPayload{
-			ID:           uuid.NewString(),
-			RoomID:       req.RoomID,
-			SenderFP:     req.Message.Sender.Fingerprint,
-			SenderMode:   req.Message.Sender.Mode,
-			Epoch:        int64(inbound.Epoch),
-			Ciphertext:   inbound.Ciphertext,
-			Signature:    inbound.Signature,
-			SigTimestamp: sigTs,
-			SigNonce:     inbound.Nonce,
-			CreatedAt:    time.Now().Unix(),
-		},
-	})
-}
-
-// handleSendErrorToUser sends a WS error message to a specific online user.
-func (h *Hub) handleSendErrorToUser(req SendErrorRequest) {
-	u := h.getUser(req.UserFP)
-	if u == nil {
-		return
-	}
-	data, err := json.Marshal(map[string]any{"type": "error", "payload": map[string]string{"message": req.Message}})
-	if err != nil {
-		return
-	}
-	select {
-	case u.OutGoingMessages <- data:
-	default:
-		h.logg.Warn("could not send error to user, outgoing channel full", zap.String("userFP", req.UserFP))
-	}
-}
-
 // handleRemoveFromRoom syncs hub state after a DB-first member remove.
 // The DB has already been updated; this just updates hub state and optionally broadcasts rotation.
 func (h *Hub) handleRemoveFromRoom(req RemoveFromRoomRequest) {
@@ -794,17 +653,6 @@ func (h *Hub) handleBroadcastToRoom(req BroadcastToRoomRequest) {
 		return
 	}
 	h.sendMessageToRoom(room, req.Data)
-}
-
-// handleBroadcast sends an arbitrary WS envelope to all online members of a room.
-// Used by external callers (HTTP handlers, event consumer) for general-purpose room notifications.
-func (h *Hub) handleBroadcast(req BroadcastRequest) {
-	data, err := json.Marshal(req.Envelope)
-	if err != nil {
-		h.logg.Error("failed to marshal broadcast envelope", zap.Error(err))
-		return
-	}
-	h.sendMessageToRoom(req.Room, data)
 }
 
 // broadcastMemberJoined notifies all online room members that a new member has joined.
@@ -1158,84 +1006,6 @@ func (h *Hub) sendToUserPriority(u *User, data []byte) {
 		_ = u.Websocket.Close()
 		u.PeerMux.Unlock()
 	}
-}
-
-// handleKeyRotationUpdate processes a room_key_rotation_update WS message from the key creator.
-// Validates the sender is the current key creator, decodes the encrypted keys, delivers them to
-// online members immediately, and emits an event for DB persistence.
-func (h *Hub) handleKeyRotationUpdate(msg WSMessageEnvelope) {
-	var raw struct {
-		RoomID string `json:"room_id"`
-		Epoch  int64  `json:"epoch"`
-		Keys   []struct {
-			RecipientFP  string `json:"recipient_fp"`
-			EncryptedKey string `json:"encrypted_key"`
-		} `json:"keys"`
-	}
-	if err := json.Unmarshal(msg.Payload, &raw); err != nil {
-		h.logg.Debug("handleKeyRotationUpdate: failed to unmarshal payload", zap.Error(err))
-		return
-	}
-
-	room := h.getRoom(raw.RoomID)
-	if room == nil {
-		h.logg.Debug("handleKeyRotationUpdate: room not in hub", zap.String("roomID", raw.RoomID))
-		return
-	}
-
-	if room.PendingRotation == nil {
-		h.logg.Debug("handleKeyRotationUpdate: no pending rotation", zap.String("roomID", raw.RoomID))
-		return
-	}
-	if room.PendingRotation.KeyCreatorFP != msg.Sender.Fingerprint {
-		h.logg.Warn("handleKeyRotationUpdate: sender is not the key creator",
-			zap.String("roomID", raw.RoomID),
-			zap.String("senderFP", msg.Sender.Fingerprint),
-			zap.String("keyCreatorFP", room.PendingRotation.KeyCreatorFP),
-		)
-		return
-	}
-	if room.PendingRotation.Epoch != raw.Epoch {
-		h.logg.Debug("handleKeyRotationUpdate: epoch mismatch",
-			zap.String("roomID", raw.RoomID),
-			zap.Int64("pendingEpoch", room.PendingRotation.Epoch),
-			zap.Int64("receivedEpoch", raw.Epoch),
-		)
-		return
-	}
-
-	entries := make([]KeySlotEntry, 0, len(raw.Keys))
-	for _, k := range raw.Keys {
-		decoded, err := base64.StdEncoding.DecodeString(k.EncryptedKey)
-		if err != nil {
-			h.logg.Debug("handleKeyRotationUpdate: failed to decode key for recipient", zap.String("recipientFP", k.RecipientFP), zap.Error(err))
-			continue
-		}
-		entries = append(entries, KeySlotEntry{RecipientFP: k.RecipientFP, EncryptedKey: decoded})
-	}
-
-	// Deliver to online members and clear PendingRotation.
-	h.handleEpochKeysSubmitted(EpochKeysSubmittedRequest{
-		RoomID: raw.RoomID,
-		Epoch:  raw.Epoch,
-		Keys:   entries,
-	})
-
-	// Persist key slots via event consumer.
-	h.emit(HubEvent{
-		Type: HubEventEpochKeysSubmitted,
-		Payload: EpochKeysSubmittedPayload{
-			RoomID: raw.RoomID,
-			Epoch:  raw.Epoch,
-			Keys:   entries,
-		},
-	})
-
-	h.logg.Info("key rotation update processed",
-		zap.String("roomID", raw.RoomID),
-		zap.Int64("epoch", raw.Epoch),
-		zap.Int("keyCount", len(entries)),
-	)
 }
 
 func (h *Hub) handlePurgeUserMessages(req PurgeRequest) {

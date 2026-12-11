@@ -89,7 +89,7 @@ func (h *Handler) Ws(c echo.Context) error {
 	// 5. validate auth
 	activeUser, ok := h.session.Get(auth.SessionID)
 	if !ok {
-		h.logg.Warn("websocket closed: session not found", zap.String("sessionId", auth.SessionID))
+		h.logg.Warn("websocket closed: session not found")
 		return nil
 	}
 
@@ -106,7 +106,7 @@ func (h *Handler) Ws(c echo.Context) error {
 		30*time.Second,
 		h.nonceStore,
 	); err != nil {
-		h.logg.Warn("websocket closed: auth rejected", zap.String("sessionId", auth.SessionID), zap.Error(err))
+		h.logg.Warn("websocket closed: auth rejected", zap.Error(err))
 		return nil
 	}
 	_ = ws.SetReadDeadline(time.Time{})

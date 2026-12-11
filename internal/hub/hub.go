@@ -37,7 +37,6 @@ type Hub struct {
 	Rooms              map[string]*Room
 	Users              map[string]*User
 	Events             chan HubEvent
-	Broadcast          chan BroadcastRequest
 	InboundMessages    chan WSMessageEnvelope
 	RegisterRoom       chan CreateRoomRequest
 	RegisterUser       chan *User
@@ -46,8 +45,6 @@ type Hub struct {
 	AddToRoom          chan AddToRoomRequest
 	RestoreRoom        chan RestoreRoomRequest
 	RemoveFromRoom     chan RemoveFromRoomRequest
-	LoadRoomAndDeliver chan LoadRoomAndDeliverRequest
-	SendErrorToUser    chan SendErrorRequest
 	EpochKeysSubmitted chan EpochKeysSubmittedRequest
 	PurgeUserMessages  chan PurgeRequest
 	BroadcastToRoom    chan BroadcastToRoomRequest
@@ -64,6 +61,7 @@ type RoomMembersChangeRequest struct {
 }
 
 type CreateRoomRequest struct {
+	RoomID       string // already persisted to the DB by the HTTP handler
 	Host         *session.User
 	GroupName    string
 	ResponseChan chan string
@@ -99,7 +97,6 @@ func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger)
 		Rooms:              make(map[string]*Room),
 		Users:              make(map[string]*User),
 		Events:             make(chan HubEvent, 256),
-		Broadcast:          make(chan BroadcastRequest),
 		InboundMessages:    make(chan WSMessageEnvelope),
 		RegisterRoom:       make(chan CreateRoomRequest),
 		RegisterUser:       make(chan *User),
@@ -108,8 +105,6 @@ func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger)
 		AddToRoom:          make(chan AddToRoomRequest),
 		RestoreRoom:        make(chan RestoreRoomRequest),
 		RemoveFromRoom:     make(chan RemoveFromRoomRequest),
-		LoadRoomAndDeliver: make(chan LoadRoomAndDeliverRequest),
-		SendErrorToUser:    make(chan SendErrorRequest),
 		EpochKeysSubmitted: make(chan EpochKeysSubmittedRequest),
 		PurgeUserMessages:  make(chan PurgeRequest),
 		BroadcastToRoom:    make(chan BroadcastToRoomRequest),
@@ -149,11 +144,6 @@ func (h *Hub) Run() {
 			h.handleInboundMessage(msg)
 			h.mu.Unlock()
 
-		case req := <-h.Broadcast:
-			h.mu.Lock()
-			h.handleBroadcast(req)
-			h.mu.Unlock()
-
 		case req := <-h.JoinRoom:
 			h.mu.Lock()
 			h.handleJoinRoom(req)
@@ -172,16 +162,6 @@ func (h *Hub) Run() {
 		case req := <-h.RemoveFromRoom:
 			h.mu.Lock()
 			h.handleRemoveFromRoom(req)
-			h.mu.Unlock()
-
-		case req := <-h.LoadRoomAndDeliver:
-			h.mu.Lock()
-			h.handleLoadRoomAndDeliver(req)
-			h.mu.Unlock()
-
-		case req := <-h.SendErrorToUser:
-			h.mu.Lock()
-			h.handleSendErrorToUser(req)
 			h.mu.Unlock()
 
 		case req := <-h.EpochKeysSubmitted:

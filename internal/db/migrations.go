@@ -80,6 +80,8 @@ func RunMigrations(database *sql.DB) error {
 			is_active  INTEGER NOT NULL DEFAULT 1,
 			created_at INTEGER NOT NULL
 		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_messages_room_time ON messages(room_id, created_at)`,
 	}
 
 	for _, stmt := range statements {
