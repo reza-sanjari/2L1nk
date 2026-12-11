@@ -83,7 +83,7 @@ type Room struct {
 	MemberEd25519Keys map[string]string          // fingerprint → base64 Ed25519 public key (all known members)
 	MemberModes       map[string]models.UserMode // fingerprint → mode (all known members)
 	PendingRotation   *PendingRotation           // non-nil while waiting for key creator to submit keys
-	VoiceUsers        map[string]struct{}        // FPs of users currently in voice; lazily initialized
+	VoiceUsers        map[string]*User           // fingerprint → the connection that joined voice; lazily initialized
 }
 
 // SetRoomLoader wires the DB-backed loader used by ensureRoomLoaded. Called

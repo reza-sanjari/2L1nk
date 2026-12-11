@@ -367,6 +367,11 @@ func (h *Hub) handleUnregisterUser(user *User) {
 			if room.Host == user {
 				room.Host = cur
 			}
+			// The call lived in this connection (e.g. the tab was reloaded): end it.
+			if room.VoiceUsers[user.Fingerprint] == user {
+				delete(room.VoiceUsers, user.Fingerprint)
+				h.broadcastVoiceLeft(room, user.Fingerprint)
+			}
 		}
 		return
 	}
@@ -796,7 +801,7 @@ func (h *Hub) handleVoiceJoined(msg WSMessageEnvelope) {
 	}
 
 	if room.VoiceUsers == nil {
-		room.VoiceUsers = make(map[string]struct{})
+		room.VoiceUsers = make(map[string]*User)
 	}
 
 	// Collect existing voice FPs before adding the new joiner.
@@ -804,7 +809,7 @@ func (h *Hub) handleVoiceJoined(msg WSMessageEnvelope) {
 	for fp := range room.VoiceUsers {
 		existingFPs = append(existingFPs, fp)
 	}
-	room.VoiceUsers[msg.Sender.Fingerprint] = struct{}{}
+	room.VoiceUsers[msg.Sender.Fingerprint] = msg.Sender
 
 	// Reply to the joiner with the list of existing voice participants.
 	joinerPayload, err := json.Marshal(VoiceJoinedPayloadOutbound{

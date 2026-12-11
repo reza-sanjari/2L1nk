@@ -199,6 +199,39 @@ func TestRemovedMemberLeavesVoice(t *testing.T) {
 	}
 }
 
+// Reloading a tab during a call (new connection registers before the old one
+// closes) must take the user out of voice, or others keep a ghost participant.
+func TestReloadDuringCallLeavesVoice(t *testing.T) {
+	h := newTestHub(t)
+	a, b := testUser("a"), testUser("b")
+	h.RegisterUser <- a
+	h.RegisterUser <- b
+	resp := make(chan string)
+	h.RegisterRoom <- CreateRoomRequest{RoomID: "r1", Host: &session.User{PublicKeyFingerprint: "a"}, GroupName: "g", ResponseChan: resp}
+	if <-resp == "" {
+		t.Fatal("room not created")
+	}
+	h.JoinRoom <- RoomMembersChangeRequest{RoomID: "r1", UserFP: "b", NewEpoch: 1, NewKeyCreatorFP: "a"}
+	h.InboundMessages <- WSMessageEnvelope{Type: models.VoiceJoined, Payload: json.RawMessage(`{"room_id":"r1"}`), Sender: b}
+	waitHub(h)
+	queued(a)
+
+	b2 := testUser("b") // reloaded tab
+	h.RegisterUser <- b2
+	h.UnregisterUser <- b
+	waitHub(h)
+	if !strings.Contains(queued(a), `"type":"voice_left"`) {
+		t.Fatal("others were not told the reloaded user left voice")
+	}
+
+	// Rejoining from the new tab must not list the user as already in voice.
+	h.InboundMessages <- WSMessageEnvelope{Type: models.VoiceJoined, Payload: json.RawMessage(`{"room_id":"r1"}`), Sender: b2}
+	waitHub(h)
+	if strings.Contains(queued(b2), `"voice_users":["b"]`) {
+		t.Fatal("rejoining user was told they are already in voice")
+	}
+}
+
 // The key creator connecting to an offline room that still owes a key must
 // bring the room back and be asked for the key (the reconnect path in ws.go).
 func TestCreatorReconnectLoadsOfflineRoom(t *testing.T) {
