@@ -163,6 +163,7 @@ func (h *Handler) Ws(c echo.Context) error {
 	go func() {
 		if err := newUser.WritePump(); err != nil {
 			h.logg.Debug("write pump closed", zap.Error(err))
+			_ = ws.Close() // unblock ReadPump so the user is unregistered now
 		}
 	}()
 

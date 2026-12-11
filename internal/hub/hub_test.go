@@ -87,3 +87,35 @@ func TestDuplicateConnectionAndSlowClient(t *testing.T) {
 		t.Fatal("user should be offline after last connection closed")
 	}
 }
+
+// Closing the newer of two tabs must leave the older tab online and in its rooms.
+func TestClosingNewerTabKeepsOlderTab(t *testing.T) {
+	h := newTestHub(t)
+
+	a := testUser("fp1")
+	h.RegisterUser <- a
+	resp := make(chan string)
+	h.RegisterRoom <- CreateRoomRequest{RoomID: "r1", Host: &session.User{PublicKeyFingerprint: "fp1"}, GroupName: "g", ResponseChan: resp}
+	if <-resp == "" {
+		t.Fatal("room not created")
+	}
+
+	b := testUser("fp1")
+	h.RegisterUser <- b
+	h.AddToRoom <- AddToRoomRequest{RoomID: "r1", User: b}
+	h.UnregisterUser <- b
+	waitHub(h)
+
+	if got := h.GetOnlineUser("fp1"); got != a {
+		t.Fatalf("online user = %p, want older tab %p", got, a)
+	}
+	if room := h.GetRoom("r1"); room == nil || len(room.Users) != 1 {
+		t.Fatalf("room should stay online with the older tab, got %+v", room)
+	}
+
+	h.UnregisterUser <- a
+	waitHub(h)
+	if h.IsUserOnline("fp1") || h.GetRoom("r1") != nil {
+		t.Fatal("user and room should be offline after the last tab closed")
+	}
+}

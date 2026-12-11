@@ -17,6 +17,9 @@ func (h *Handler) AddUsersToRoom(c echo.Context) error {
 	memberFP := c.Param("user_fp")
 	caller := c.Get("user").(*session.User)
 
+	h.memberMu.Lock()
+	defer h.memberMu.Unlock()
+
 	h.logg.Debug("add user to room request", zap.String("roomID", roomID), zap.String("memberFP", memberFP), zap.String("callerFP", caller.PublicKeyFingerprint))
 
 	// Resolve the new member's X25519 key and mode from DB (all users persisted).

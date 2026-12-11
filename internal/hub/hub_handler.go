@@ -5,6 +5,7 @@ import (
 	"2L1nk/internal/utils"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -308,6 +309,9 @@ func (h *Hub) handleRegisterRoom(req CreateRoomRequest) {
 }
 
 func (h *Hub) handleRegisterUser(user *User) {
+	if prev := h.Users[user.Fingerprint]; prev != nil {
+		h.olderConns[user.Fingerprint] = append(h.olderConns[user.Fingerprint], prev)
+	}
 	h.Users[user.Fingerprint] = user
 	h.logg.Info("user connected", zap.String("username", user.Username), zap.String("fingerprint", user.Fingerprint), zap.Int("activeUsers", len(h.Users)))
 }
@@ -324,7 +328,20 @@ func (h *Hub) handleUnregisterUser(user *User) {
 	// this connection, so closing here is safe and ends its WritePump.
 	defer close(user.OutGoingMessages)
 
-	// A newer connection for the same fingerprint (second tab, reload) is live:
+	fp := user.Fingerprint
+	older := slices.DeleteFunc(h.olderConns[fp], func(u *User) bool { return u == user })
+	// The newest connection closed but an older tab is still open: promote it.
+	if h.Users[fp] == user && len(older) > 0 {
+		h.Users[fp] = older[len(older)-1]
+		older = older[:len(older)-1]
+	}
+	if len(older) == 0 {
+		delete(h.olderConns, fp)
+	} else {
+		h.olderConns[fp] = older
+	}
+
+	// Another connection for the same fingerprint (second tab, reload) is live:
 	// hand any room slots still pointing at this old connection over to it and
 	// leave the user online.
 	if cur, ok := h.Users[user.Fingerprint]; ok && cur != user {
@@ -1002,9 +1019,9 @@ func (h *Hub) sendToUserPriority(u *User, data []byte) {
 	case u.OutGoingMessages <- data:
 	case <-timer.C:
 		h.logg.Warn("priority send timed out, closing ws", zap.String("userFP", u.Fingerprint))
-		u.PeerMux.Lock()
+		// No lock: gorilla's Close is safe alongside a blocked WritePump, and
+		// waiting for that write here would freeze the whole hub.
 		_ = u.Websocket.Close()
-		u.PeerMux.Unlock()
 	}
 }
 

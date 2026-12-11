@@ -5,7 +5,7 @@ import (
 	"2L1nk/internal/models"
 	"crypto/ed25519"
 	"encoding/json"
-	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
@@ -20,12 +20,23 @@ type User struct {
 	Ed25519PublicKey ed25519.PublicKey // raw 32-byte Ed25519 public key (used for per-message signature verification)
 	OutGoingMessages chan []byte
 	Websocket        *websocket.Conn
-	PeerMux          sync.Mutex
 	Mode             models.UserMode
 	msgLimiter       *rate.Limiter
 }
 
+// Keepalive: the server pings every pingPeriod; a client that sends nothing
+// (not even a pong) for pongWait is treated as gone. Writes give up after writeWait.
+const (
+	writeWait  = 10 * time.Second
+	pongWait   = 60 * time.Second
+	pingPeriod = 50 * time.Second
+)
+
 func (u *User) ReadPump(inbound chan<- WSMessageEnvelope) error {
+	_ = u.Websocket.SetReadDeadline(time.Now().Add(pongWait))
+	u.Websocket.SetPongHandler(func(string) error {
+		return u.Websocket.SetReadDeadline(time.Now().Add(pongWait))
+	})
 	for {
 		//u.logg.Debug("read pump called for user", zap.String("username", u.Username), zap.String("fingerprint", u.Fingerprint))
 		_, message, err := u.Websocket.ReadMessage()
@@ -53,20 +64,26 @@ func (u *User) ReadPump(inbound chan<- WSMessageEnvelope) error {
 	}
 }
 
+// WritePump is the only writer on the connection (gorilla allows one).
 func (u *User) WritePump() error {
-	for msg := range u.OutGoingMessages {
-		//u.logg.Debug("write pump called for user", zap.String("username", u.Username), zap.String("fingerprint", u.Fingerprint))
-		u.PeerMux.Lock()
-
-		err := u.Websocket.WriteMessage(websocket.TextMessage, msg)
-
-		u.PeerMux.Unlock()
-
-		if err != nil {
-			return err
+	ticker := time.NewTicker(pingPeriod)
+	defer ticker.Stop()
+	for {
+		select {
+		case msg, ok := <-u.OutGoingMessages:
+			if !ok {
+				return nil
+			}
+			_ = u.Websocket.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := u.Websocket.WriteMessage(websocket.TextMessage, msg); err != nil {
+				return err
+			}
+		case <-ticker.C:
+			if err := u.Websocket.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
 }
 
 func NewUser(fingerprint string, username string, x25519PublicKey string, ed25519PublicKey ed25519.PublicKey, websocket *websocket.Conn, mode models.UserMode, logg *logger.Logger) *User {
@@ -78,7 +95,6 @@ func NewUser(fingerprint string, username string, x25519PublicKey string, ed2551
 		Ed25519PublicKey: ed25519PublicKey,
 		OutGoingMessages: make(chan []byte, 256),
 		Websocket:        websocket,
-		PeerMux:          sync.Mutex{},
 		Mode:             mode,
 		msgLimiter:       rate.NewLimiter(1, 5), // 1 message/second sustained, burst of 5
 	}

@@ -34,7 +34,6 @@ func RegisterRoutes(e *echo.Echo, h *handlers.Handler, store *session.Store, ns 
 	api := e.Group("/api")
 
 	api.GET("/health", h.Health)
-	api.GET("/ice-config", h.IceConfig)
 	api.GET("/info", h.Info)
 
 	// Per-IP rate limiter on the gate endpoint: 10 attempts per minute to prevent brute force.
@@ -65,6 +64,7 @@ func RegisterRoutes(e *echo.Echo, h *handlers.Handler, store *session.Store, ns 
 	protected.POST("/rooms/:room_id/epoch-keys", h.SubmitEpochKeys)
 	protected.GET("/rooms/:room_id/messages", h.GetRoomMessages)
 	protected.GET("/rooms/:room_id/key-slots", h.GetRoomKeySlots)
+	protected.GET("/ice-config", h.IceConfig) // carries TURN credentials
 	protected.GET("/users/me", h.UserInfo)
 	protected.GET("/users", h.GetAllUsers)
 	protected.GET("/users/me/rooms", h.GetUserRooms)

@@ -191,7 +191,7 @@ let ICE_CONFIG = DEFAULT_ICE_CONFIG;
 
 async function loadIceConfig() {
     try {
-        const res = await fetch('/api/ice-config', { cache: 'no-store' });
+        const res = await authFetch('GET', '/api/ice-config');
         if (!res.ok) throw new Error('ice-config status ' + res.status);
         const cfg = await res.json();
         if (cfg && Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) {

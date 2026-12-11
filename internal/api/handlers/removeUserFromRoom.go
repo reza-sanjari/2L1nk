@@ -15,6 +15,9 @@ func (h *Handler) RemoveUserFromRoom(c echo.Context) error {
 	memberFP := c.Param("user_fp")
 	caller := c.Get("user").(*session.User)
 
+	h.memberMu.Lock()
+	defer h.memberMu.Unlock()
+
 	h.logg.Debug("remove user from room request", zap.String("roomID", roomID), zap.String("memberFP", memberFP), zap.String("callerFP", caller.PublicKeyFingerprint))
 
 	// Validate caller is the host.

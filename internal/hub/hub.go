@@ -35,7 +35,8 @@ type Hub struct {
 	msgNonceStore      *utils.NonceStore
 	loadRoom           RoomLoader
 	Rooms              map[string]*Room
-	Users              map[string]*User
+	Users              map[string]*User   // newest connection per fingerprint
+	olderConns         map[string][]*User // other still-open connections (extra tabs), oldest first
 	Events             chan HubEvent
 	InboundMessages    chan WSMessageEnvelope
 	RegisterRoom       chan CreateRoomRequest
@@ -96,6 +97,7 @@ func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger)
 		msgNonceStore:      msgNonceStore,
 		Rooms:              make(map[string]*Room),
 		Users:              make(map[string]*User),
+		olderConns:         make(map[string][]*User),
 		Events:             make(chan HubEvent, 256),
 		InboundMessages:    make(chan WSMessageEnvelope),
 		RegisterRoom:       make(chan CreateRoomRequest),
