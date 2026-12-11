@@ -2230,7 +2230,7 @@ function populateNotifPanel() {
         const count = unreadCounts.get(room.room_id);
         const item = document.createElement('div');
         item.className = 'nav-panel-result-item';
-        item.innerHTML = `<i class="fas fa-comments"></i><span style="flex:1">${room.name}</span><span class="notif-count">${count > 99 ? '99+' : count}</span>`;
+        item.innerHTML = `<i class="fas fa-comments"></i><span style="flex:1">${escapeHtml(room.name)}</span><span class="notif-count">${count > 99 ? '99+' : count}</span>`;
         item.onclick = () => {
             closeNavPanel('notif-panel');
             clickroom(room);

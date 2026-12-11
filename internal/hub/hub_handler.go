@@ -333,6 +333,25 @@ func (h *Hub) handleRegisterUser(user *User) {
 // the member is included in future rotation payloads and can be re-slotted on reconnect.
 // They are removed only on explicit leave (handleRemoveFromRoom).
 func (h *Hub) handleUnregisterUser(user *User) {
+	// Only the hub sends on this channel, and after this call no map points at
+	// this connection, so closing here is safe and ends its WritePump.
+	defer close(user.OutGoingMessages)
+
+	// A newer connection for the same fingerprint (second tab, reload) is live:
+	// hand any room slots still pointing at this old connection over to it and
+	// leave the user online.
+	if cur, ok := h.Users[user.Fingerprint]; ok && cur != user {
+		for _, room := range h.Rooms {
+			if room.Users[user.Fingerprint] == user {
+				room.Users[user.Fingerprint] = cur
+			}
+			if room.Host == user {
+				room.Host = cur
+			}
+		}
+		return
+	}
+
 	delete(h.Users, user.Fingerprint)
 	for _, room := range h.Rooms {
 		if _, inRoom := room.Users[user.Fingerprint]; !inRoom {

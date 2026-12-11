@@ -43,11 +43,13 @@ func (h *Hub) getRoom(roomId string) *Room {
 
 func (h *Hub) sendMessageToRoom(targetRoom *Room, data []byte) {
 	for _, user := range targetRoom.Users {
-		user.OutGoingMessages <- data
+		h.sendToUser(user, data) // never block the hub on one slow client
 	}
 }
 
 func (h *Hub) GetUsers() []UserStatus {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	var users []UserStatus
 
 	for _, user := range h.Users {
@@ -87,16 +89,22 @@ func keyCreatorFP(room *Room) string {
 
 // IsUserOnline reports whether the given fingerprint has an active WS connection.
 func (h *Hub) IsUserOnline(fp string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	_, ok := h.Users[fp]
 	return ok
 }
 
 // GetOnlineUser returns the User for a given fingerprint if they are currently connected, or nil.
 func (h *Hub) GetOnlineUser(fp string) *User {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	return h.Users[fp]
 }
 
 func (h *Hub) GetRoom(roomID string) *UserRoomInfo {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	room, ok := h.Rooms[roomID]
 	if !ok {
 		return nil
@@ -124,6 +132,8 @@ func (h *Hub) GetRoom(roomID string) *UserRoomInfo {
 }
 
 func (h *Hub) GetUserRooms(userFingerprint string) []UserRoomInfo {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	var rooms []UserRoomInfo
 
 	for _, room := range h.Rooms {
@@ -157,6 +167,8 @@ func (h *Hub) GetUserRooms(userFingerprint string) []UserRoomInfo {
 
 // GetPendingRotation returns the pending rotation for a room, or nil if none.
 func (h *Hub) GetPendingRotation(roomID string) *PendingRotation {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	if room, ok := h.Rooms[roomID]; ok {
 		return room.PendingRotation
 	}
@@ -167,6 +179,8 @@ func (h *Hub) GetPendingRotation(roomID string) *PendingRotation {
 // (i.e. is a known member, regardless of whether they are currently online).
 // Used on WS reconnect to re-slot users into their active rooms.
 func (h *Hub) GetMemberRooms(fp string) []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	var ids []string
 	for _, room := range h.Rooms {
 		if _, ok := room.MemberModes[fp]; ok {

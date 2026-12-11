@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"sync"
+
 	"2L1nk/internal/logger"
 	"2L1nk/internal/models"
 	"2L1nk/internal/session"
@@ -25,6 +27,9 @@ type LoadedRoom struct {
 }
 
 type Hub struct {
+	// mu guards Rooms, Users and the Room fields. Run holds the write lock while
+	// handling one request; exported getters called from other goroutines take RLock.
+	mu                 sync.RWMutex
 	logg               *logger.Logger
 	s                  *session.Store
 	msgNonceStore      *utils.NonceStore
@@ -125,46 +130,74 @@ func (h *Hub) Run() {
 	for {
 		select {
 		case req := <-h.RegisterRoom:
+			h.mu.Lock()
 			h.handleRegisterRoom(req)
+			h.mu.Unlock()
 
 		case newUser := <-h.RegisterUser:
+			h.mu.Lock()
 			h.handleRegisterUser(newUser)
+			h.mu.Unlock()
 
 		case user := <-h.UnregisterUser:
+			h.mu.Lock()
 			h.handleUnregisterUser(user)
+			h.mu.Unlock()
 
 		case msg := <-h.InboundMessages:
+			h.mu.Lock()
 			h.handleInboundMessage(msg)
+			h.mu.Unlock()
 
 		case req := <-h.Broadcast:
+			h.mu.Lock()
 			h.handleBroadcast(req)
+			h.mu.Unlock()
 
 		case req := <-h.JoinRoom:
+			h.mu.Lock()
 			h.handleJoinRoom(req)
+			h.mu.Unlock()
 
 		case req := <-h.AddToRoom:
+			h.mu.Lock()
 			h.handleAddToRoom(req)
+			h.mu.Unlock()
 
 		case req := <-h.RestoreRoom:
+			h.mu.Lock()
 			h.handleRestoreRoom(req)
+			h.mu.Unlock()
 
 		case req := <-h.RemoveFromRoom:
+			h.mu.Lock()
 			h.handleRemoveFromRoom(req)
+			h.mu.Unlock()
 
 		case req := <-h.LoadRoomAndDeliver:
+			h.mu.Lock()
 			h.handleLoadRoomAndDeliver(req)
+			h.mu.Unlock()
 
 		case req := <-h.SendErrorToUser:
+			h.mu.Lock()
 			h.handleSendErrorToUser(req)
+			h.mu.Unlock()
 
 		case req := <-h.EpochKeysSubmitted:
+			h.mu.Lock()
 			h.handleEpochKeysSubmitted(req)
+			h.mu.Unlock()
 
 		case req := <-h.PurgeUserMessages:
+			h.mu.Lock()
 			h.handlePurgeUserMessages(req)
+			h.mu.Unlock()
 
 		case req := <-h.BroadcastToRoom:
+			h.mu.Lock()
 			h.handleBroadcastToRoom(req)
+			h.mu.Unlock()
 		}
 	}
 }
