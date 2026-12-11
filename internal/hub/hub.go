@@ -29,15 +29,18 @@ type LoadedRoom struct {
 type Hub struct {
 	// mu guards Rooms, Users and the Room fields. Run holds the write lock while
 	// handling one request; exported getters called from other goroutines take RLock.
-	mu                 sync.RWMutex
-	logg               *logger.Logger
-	s                  *session.Store
-	msgNonceStore      *utils.NonceStore
-	loadRoom           RoomLoader
-	Rooms              map[string]*Room
-	Users              map[string]*User   // newest connection per fingerprint
-	olderConns         map[string][]*User // other still-open connections (extra tabs), oldest first
-	Events             chan HubEvent
+	mu            sync.RWMutex
+	logg          *logger.Logger
+	s             *session.Store
+	msgNonceStore *utils.NonceStore
+	loadRoom      RoomLoader
+	Rooms         map[string]*Room
+	Users         map[string]*User   // newest connection per fingerprint
+	olderConns    map[string][]*User // other still-open connections (extra tabs), oldest first
+	Events        chan HubEvent
+	// Own queue so room/host updates never crowd out history.
+	// shortcut: messages are dropped (and logged) if the DB is stalled for ~1024 of them; block instead if history must be lossless.
+	MessagesToSave     chan MessageCreatedPayload
 	InboundMessages    chan WSMessageEnvelope
 	RegisterRoom       chan CreateRoomRequest
 	RegisterUser       chan *User
@@ -99,6 +102,7 @@ func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger)
 		Users:              make(map[string]*User),
 		olderConns:         make(map[string][]*User),
 		Events:             make(chan HubEvent, 256),
+		MessagesToSave:     make(chan MessageCreatedPayload, 1024),
 		InboundMessages:    make(chan WSMessageEnvelope),
 		RegisterRoom:       make(chan CreateRoomRequest),
 		RegisterUser:       make(chan *User),

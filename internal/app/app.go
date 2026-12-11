@@ -14,7 +14,6 @@ import (
 	"2L1nk/internal/hub"
 	infradb "2L1nk/internal/infrastructure/db"
 	"2L1nk/internal/logger"
-	"2L1nk/internal/models"
 	"2L1nk/internal/server"
 	"2L1nk/internal/service"
 	"2L1nk/internal/session"
@@ -84,18 +83,9 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 		if err != nil || room == nil {
 			return nil
 		}
-		members, err := roomSvc.GetMembersWithPublicKeys(roomID)
+		hubMembers, err := roomSvc.GetMembersWithPublicKeys(roomID)
 		if err != nil {
 			return nil
-		}
-		hubMembers := make([]hub.MemberKeyInfo, len(members))
-		for i, m := range members {
-			hubMembers[i] = hub.MemberKeyInfo{
-				FP:               m.Fingerprint,
-				X25519PublicKey:  m.X25519PublicKey,
-				Ed25519PublicKey: m.Ed25519PublicKey,
-				Mode:             models.UserMode(m.Mode),
-			}
 		}
 		return &hub.LoadedRoom{
 			RoomID:       room.ID,

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -109,6 +110,8 @@ func New(cfg *config.Config, h *handlers.Handler, s *session.Store, ns *utils.No
 }
 
 func (s *Server) Start() error {
+	// A client that never finishes its headers (slowloris) would hold a connection forever.
+	s.echo.Server.ReadHeaderTimeout = 10 * time.Second
 	return s.echo.Start(fmt.Sprintf(":%d", s.cfg.Port))
 }
 

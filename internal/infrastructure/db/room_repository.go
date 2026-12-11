@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -122,15 +123,25 @@ func (r *RoomRepository) RemoveMember(roomID, memberFP string) error {
 	return nil
 }
 
-// Delete removes a room and all its members from the DB.
+// Delete removes a room with its key slots, messages and members in one
+// transaction, so a failure never leaves a room without its history.
 func (r *RoomRepository) Delete(roomID string) error {
-	if _, err := r.db.Exec(`DELETE FROM room_members WHERE room_id = ?`, roomID); err != nil {
-		return fmt.Errorf("delete room members: %w", err)
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("delete room: begin: %w", err)
 	}
-	if _, err := r.db.Exec(`DELETE FROM rooms WHERE id = ?`, roomID); err != nil {
-		return fmt.Errorf("delete room: %w", err)
+	defer tx.Rollback()
+	for _, q := range []string{
+		`DELETE FROM room_key_slots WHERE room_id = ?`,
+		`DELETE FROM messages WHERE room_id = ?`,
+		`DELETE FROM room_members WHERE room_id = ?`,
+		`DELETE FROM rooms WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(q, roomID); err != nil {
+			return fmt.Errorf("delete room: %w", err)
+		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // UpdateHostFP sets a new host_fp for the room.
@@ -141,15 +152,6 @@ func (r *RoomRepository) UpdateHostFP(roomID, newHostFP string) error {
 	)
 	if err != nil {
 		return fmt.Errorf("update room host_fp: %w", err)
-	}
-	return nil
-}
-
-// DeleteKeySlots removes all epoch key slots for a room.
-func (r *RoomRepository) DeleteKeySlots(roomID string) error {
-	_, err := r.db.Exec(`DELETE FROM room_key_slots WHERE room_id = ?`, roomID)
-	if err != nil {
-		return fmt.Errorf("delete key slots: %w", err)
 	}
 	return nil
 }
@@ -206,10 +208,33 @@ type KeySlotRecord struct {
 	CreatedAt    int64
 }
 
-// StoreKeySlots inserts or replaces encrypted key slots for an epoch.
+// ErrKeySlotsExist means key slots were already stored for this room and epoch.
+var ErrKeySlotsExist = errors.New("key slots already exist for this epoch")
+
+// StoreKeySlots stores all slots of one epoch in a single transaction, so a
+// failure leaves none behind and two submissions cannot both succeed.
+// All slots must share one room and epoch.
 func (r *RoomRepository) StoreKeySlots(slots []KeySlotRecord) error {
+	if len(slots) == 0 {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("store key slots: begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	var exists int
+	err = tx.QueryRow(`SELECT 1 FROM room_key_slots WHERE room_id = ? AND epoch = ? LIMIT 1`,
+		slots[0].RoomID, slots[0].Epoch).Scan(&exists)
+	if err == nil {
+		return ErrKeySlotsExist
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store key slots: check existing: %w", err)
+	}
 	for _, s := range slots {
-		_, err := r.db.Exec(
+		_, err := tx.Exec(
 			`INSERT OR REPLACE INTO room_key_slots (room_id, epoch, recipient_fp, encrypted_key, created_at)
 			 SELECT ?, ?, fingerprint, ?, ?
 			 FROM users WHERE fingerprint = ?`,
@@ -219,7 +244,7 @@ func (r *RoomRepository) StoreKeySlots(slots []KeySlotRecord) error {
 			return fmt.Errorf("store key slot for %s: %w", s.RecipientFP, err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // GetKeySlotsByRoomAndRecipient returns stored key slots for a specific room and user,

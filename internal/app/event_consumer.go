@@ -17,14 +17,15 @@ func startEventConsumer(
 	logg *logger.Logger,
 ) {
 	go func() {
+		for payload := range mainHub.MessagesToSave {
+			if err := msgSvc.ProcessMessage(payload); err != nil {
+				logg.Error("event consumer: failed to persist message", zap.Error(err))
+			}
+		}
+	}()
+	go func() {
 		for event := range mainHub.Events {
 			switch event.Type {
-			case hub.HubEventMessageCreated:
-				payload := event.Payload.(hub.MessageCreatedPayload)
-				if err := msgSvc.ProcessMessage(payload); err != nil {
-					logg.Error("event consumer: failed to persist message", zap.Error(err))
-				}
-
 			case hub.HubEventKeyRotationTriggered:
 				// Only emitted for hub-internal rotations (key creator disconnect reassignment).
 				// REST-triggered rotations update DB directly and do not emit this event.

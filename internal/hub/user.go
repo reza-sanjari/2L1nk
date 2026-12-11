@@ -21,7 +21,8 @@ type User struct {
 	OutGoingMessages chan []byte
 	Websocket        *websocket.Conn
 	Mode             models.UserMode
-	msgLimiter       *rate.Limiter
+	msgLimiter       *rate.Limiter // chat messages
+	sigLimiter       *rate.Limiter // WebRTC signals and voice join/leave
 }
 
 // Keepalive: the server pings every pingPeriod; a client that sends nothing
@@ -54,7 +55,7 @@ func (u *User) ReadPump(inbound chan<- WSMessageEnvelope) error {
 			u.logg.Error(
 				"failed to unmarshal websocket message",
 				zap.Error(err),
-				zap.ByteString("raw_message", message),
+				zap.Int("messageBytes", len(message)),
 			)
 			return err
 		}
@@ -96,6 +97,7 @@ func NewUser(fingerprint string, username string, x25519PublicKey string, ed2551
 		OutGoingMessages: make(chan []byte, 256),
 		Websocket:        websocket,
 		Mode:             mode,
-		msgLimiter:       rate.NewLimiter(1, 5), // 1 message/second sustained, burst of 5
+		msgLimiter:       rate.NewLimiter(1, 5),    // 1 message/second sustained, burst of 5
+		sigLimiter:       rate.NewLimiter(20, 100), // ICE candidates come in bursts when a call starts
 	}
 }

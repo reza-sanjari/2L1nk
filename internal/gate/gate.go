@@ -49,7 +49,7 @@ type Gate struct {
 // New creates a Gate and generates the first key (in-memory).
 func New(maxUses int) (*Gate, error) {
 	g := &Gate{maxUses: maxUses}
-	if err := g.rotate(); err != nil {
+	if err := g.rotateWithRepo(); err != nil { // no repo yet: in-memory key
 		return nil, err
 	}
 	return g, nil
@@ -93,27 +93,30 @@ func (g *Gate) Repo() GateRepository {
 }
 
 // refreshActiveLocked syncs the active token from DB into the in-memory cache.
-// Must be called with mu held. Errors are silently ignored so callers can
-// fall back to the cached key.
-func (g *Gate) refreshActiveLocked() {
+// Must be called with mu held. No-op in in-memory mode or when no token is active.
+func (g *Gate) refreshActiveLocked() error {
 	if g.repo == nil {
-		return
+		return nil
 	}
 	active, err := g.repo.GetActiveToken()
-	if err != nil || active == nil {
-		return
+	if err != nil {
+		return fmt.Errorf("refresh from db: %w", err)
+	}
+	if active == nil {
+		return nil
 	}
 	g.key = active.Token
 	g.keyID = active.ID
 	g.useCount = active.UseCount
 	g.maxUses = active.MaxUses
+	return nil
 }
 
 // Matches reports whether candidate is the current key, without using it up.
 func (g *Gate) Matches(candidate string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refreshActiveLocked()
+	_ = g.refreshActiveLocked() // on a DB error keep using the cached key
 	return candidate == g.key
 }
 
@@ -125,7 +128,7 @@ func (g *Gate) Validate(candidate string) (bool, error) {
 
 	// Sync with DB so key changes made via the CLI take effect immediately
 	// without requiring a server restart.
-	g.refreshActiveLocked()
+	_ = g.refreshActiveLocked() // on a DB error keep using the cached key
 
 	if candidate != g.key {
 		return false, nil
@@ -232,21 +235,7 @@ func (g *Gate) SetMaxUses(maxUses int) error {
 func (g *Gate) RefreshFromDB() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.repo == nil {
-		return nil
-	}
-	active, err := g.repo.GetActiveToken()
-	if err != nil {
-		return fmt.Errorf("refresh from db: %w", err)
-	}
-	if active == nil {
-		return nil
-	}
-	g.key = active.Token
-	g.keyID = active.ID
-	g.useCount = active.UseCount
-	g.maxUses = active.MaxUses
-	return nil
+	return g.refreshActiveLocked()
 }
 
 // rotateWithRepo generates a new key and persists it if repo is set.
@@ -264,18 +253,6 @@ func (g *Gate) rotateWithRepo() error {
 		g.keyID = rec.ID
 	}
 	g.key = newKey
-	g.useCount = 0
-	return nil
-}
-
-// rotate is the in-memory-only rotation used by New() before a repo is set.
-// Must be called with mu held.
-func (g *Gate) rotate() error {
-	key, err := generateSecureKey(32)
-	if err != nil {
-		return err
-	}
-	g.key = key
 	g.useCount = 0
 	return nil
 }

@@ -133,18 +133,9 @@ func (h *Handler) Ws(c echo.Context) error {
 				h.hub.AddToRoom <- hub.AddToRoomRequest{RoomID: dbRoom.ID, User: newUser}
 			} else if dbRoom.KeyCreatorFP == activeUser.PublicKeyFingerprint {
 				hasPending, _ := h.services.Room.HasKeySlots(dbRoom.ID, dbRoom.CurrentEpoch)
-				memberKeys, err := h.services.Room.GetMembersWithPublicKeys(dbRoom.ID)
+				hubMembers, err := h.services.Room.GetMembersWithPublicKeys(dbRoom.ID)
 				if err != nil {
 					continue
-				}
-				hubMembers := make([]hub.MemberKeyInfo, len(memberKeys))
-				for i, m := range memberKeys {
-					hubMembers[i] = hub.MemberKeyInfo{
-						FP:               m.Fingerprint,
-						X25519PublicKey:  m.X25519PublicKey,
-						Ed25519PublicKey: m.Ed25519PublicKey,
-						Mode:             models.UserMode(m.Mode),
-					}
 				}
 				h.hub.RestoreRoom <- hub.RestoreRoomRequest{
 					RoomID:             dbRoom.ID,

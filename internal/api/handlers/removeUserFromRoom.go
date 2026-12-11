@@ -51,15 +51,7 @@ func (h *Handler) RemoveUserFromRoom(c echo.Context) error {
 	h.logg.Debug("remove user from room: member count checked", zap.String("roomID", roomID), zap.Int("count", len(members)), zap.Bool("isLast", isLast))
 
 	if isLast {
-		// Case A: last member — delete everything from DB.
-		if err := h.services.Room.DeleteKeySlotsByRoom(roomID); err != nil {
-			h.logg.Error("remove user from room: failed to delete key slots", zap.String("roomID", roomID), zap.Error(err))
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
-		}
-		if err := h.services.Message.DeleteByRoom(roomID); err != nil {
-			h.logg.Error("remove user from room: failed to delete messages", zap.String("roomID", roomID), zap.Error(err))
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
-		}
+		// Case A: last member — delete the room with all its data.
 		if err := h.services.Room.DeleteRoom(roomID); err != nil {
 			h.logg.Error("remove user from room: failed to delete room", zap.String("roomID", roomID), zap.Error(err))
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})

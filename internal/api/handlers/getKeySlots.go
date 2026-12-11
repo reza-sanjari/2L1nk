@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/base64"
 	"net/http"
-	"strconv"
 
 	"2L1nk/internal/session"
 	"github.com/labstack/echo/v4"
@@ -17,19 +16,7 @@ func (h *Handler) GetRoomKeySlots(c echo.Context) error {
 	roomID := c.Param("room_id")
 	caller := c.Get("user").(*session.User)
 
-	limit := 50
-	if l := c.QueryParam("limit"); l != "" {
-		if v, err := strconv.Atoi(l); err == nil && v > 0 && v <= 100 {
-			limit = v
-		}
-	}
-
-	offset := 0
-	if o := c.QueryParam("offset"); o != "" {
-		if v, err := strconv.Atoi(o); err == nil && v >= 0 && v <= 1000000 {
-			offset = v
-		}
-	}
+	limit, offset := pageParams(c)
 
 	h.logg.Debug("get room key slots request", zap.String("roomID", roomID), zap.String("callerFP", caller.PublicKeyFingerprint), zap.Int("limit", limit), zap.Int("offset", offset))
 

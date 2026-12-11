@@ -10,7 +10,6 @@ import (
 type MessageRepository interface {
 	Save(msg *infradb.MessageRecord) error
 	GetByRoom(roomID string, limit, offset int) ([]*infradb.MessageRecord, error)
-	DeleteByRoom(roomID string) error
 	DeleteBySenderFP(senderFP string) (int64, error)
 }
 
@@ -44,10 +43,6 @@ func (s *MessageService) ProcessMessage(p hub.MessageCreatedPayload) error {
 
 func (s *MessageService) GetRoomMessages(roomID string, limit, offset int) ([]*infradb.MessageRecord, error) {
 	return s.msgRepo.GetByRoom(roomID, limit, offset)
-}
-
-func (s *MessageService) DeleteByRoom(roomID string) error {
-	return s.msgRepo.DeleteByRoom(roomID)
 }
 
 func (s *MessageService) PurgeUserMessages(senderFP string) (int64, error) {

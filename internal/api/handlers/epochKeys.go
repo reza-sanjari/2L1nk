@@ -5,6 +5,7 @@ import (
 	infradb "2L1nk/internal/infrastructure/db"
 	"2L1nk/internal/session"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"time"
 
@@ -58,16 +59,6 @@ func (h *Handler) SubmitEpochKeys(c echo.Context) error {
 		h.logg.Debug("submit epoch keys: epoch mismatch", zap.String("roomID", roomID), zap.Int64("requestedEpoch", req.Epoch), zap.Int64("currentEpoch", room.CurrentEpoch))
 		return c.JSON(http.StatusConflict, map[string]string{"error": "epoch mismatch"})
 	}
-	already, err := h.services.Room.HasKeySlots(roomID, req.Epoch)
-	if err != nil {
-		h.logg.Error("submit epoch keys: failed to check existing slots", zap.String("roomID", roomID), zap.Error(err))
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
-	}
-	if already {
-		h.logg.Debug("submit epoch keys: slots already submitted", zap.String("roomID", roomID), zap.Int64("epoch", req.Epoch))
-		return c.JSON(http.StatusConflict, map[string]string{"error": "epoch keys already submitted"})
-	}
-
 	now := time.Now().Unix()
 	slots := make([]infradb.KeySlotRecord, 0, len(req.Keys))
 	hubKeys := make([]hub.KeySlotEntry, 0, len(req.Keys))
@@ -90,7 +81,10 @@ func (h *Handler) SubmitEpochKeys(c echo.Context) error {
 		})
 	}
 
-	if err := h.services.Room.StoreKeySlots(slots); err != nil {
+	if err := h.services.Room.StoreKeySlots(slots); errors.Is(err, infradb.ErrKeySlotsExist) {
+		h.logg.Debug("submit epoch keys: slots already submitted", zap.String("roomID", roomID), zap.Int64("epoch", req.Epoch))
+		return c.JSON(http.StatusConflict, map[string]string{"error": "epoch keys already submitted"})
+	} else if err != nil {
 		h.logg.Error("submit epoch keys: failed to store key slots", zap.String("roomID", roomID), zap.Int64("epoch", req.Epoch), zap.Error(err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 	}

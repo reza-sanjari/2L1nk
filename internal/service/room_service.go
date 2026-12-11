@@ -5,7 +5,6 @@ import (
 	infradb "2L1nk/internal/infrastructure/db"
 	"2L1nk/internal/logger"
 	"2L1nk/internal/models"
-	"sort"
 )
 
 type RoomRepository interface {
@@ -22,7 +21,6 @@ type RoomRepository interface {
 	UpdateEpochAndKeyCreator(roomID string, epoch int64, keyCreatorFP string) error
 	StoreKeySlots(slots []infradb.KeySlotRecord) error
 	GetKeySlotsByRoomAndRecipient(roomID, recipientFP string, limit, offset int) ([]infradb.KeySlotRecord, error)
-	DeleteKeySlots(roomID string) error
 	HasKeySlots(roomID string, epoch int64) (bool, error)
 }
 
@@ -92,57 +90,43 @@ func (s *RoomService) GetKeySlotsByRoom(roomID, recipientFP string, limit, offse
 	return s.repo.GetKeySlotsByRoomAndRecipient(roomID, recipientFP, limit, offset)
 }
 
-func (s *RoomService) GetMembersWithPublicKeys(roomID string) ([]infradb.MemberKeyInfo, error) {
-	return s.repo.GetMembersWithPublicKeys(roomID)
+// GetMembersWithPublicKeys returns every member's keys and mode, in the hub's shape.
+func (s *RoomService) GetMembersWithPublicKeys(roomID string) ([]hub.MemberKeyInfo, error) {
+	members, err := s.repo.GetMembersWithPublicKeys(roomID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hub.MemberKeyInfo, len(members))
+	for i, m := range members {
+		out[i] = hub.MemberKeyInfo{
+			FP:               m.Fingerprint,
+			X25519PublicKey:  m.X25519PublicKey,
+			Ed25519PublicKey: m.Ed25519PublicKey,
+			Mode:             models.UserMode(m.Mode),
+		}
+	}
+	return out, nil
 }
 
-func (s *RoomService) GetRoomMembersWithDetails(roomID string) ([]infradb.MemberDetailInfo, error) {
-	return s.repo.GetRoomMembersWithDetails(roomID)
-}
-
-func (s *RoomService) DeleteKeySlotsByRoom(roomID string) error {
-	return s.repo.DeleteKeySlots(roomID)
+// GetRoomMembersWithDetails returns every member as the API sends it to clients.
+func (s *RoomService) GetRoomMembersWithDetails(roomID string) ([]hub.RoomMemberInfo, error) {
+	members, err := s.repo.GetRoomMembersWithDetails(roomID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hub.RoomMemberInfo, len(members))
+	for i, m := range members {
+		out[i] = hub.RoomMemberInfo{
+			Fingerprint:      m.Fingerprint,
+			Username:         m.Username,
+			X25519PublicKey:  m.X25519PublicKey,
+			Ed25519PublicKey: m.Ed25519PublicKey,
+			Mode:             models.UserMode(m.Mode),
+		}
+	}
+	return out, nil
 }
 
 func (s *RoomService) HasKeySlots(roomID string, epoch int64) (bool, error) {
 	return s.repo.HasKeySlots(roomID, epoch)
-}
-
-// MemberWithMode holds a member fingerprint and their mode for lex selection.
-type MemberWithMode struct {
-	FP   string
-	Mode models.UserMode
-}
-
-// SelectNextByLex selects the next host or key creator from a list of members.
-// Priority: online persistent lex lowest → online ephemeral lex lowest →
-// offline persistent lex lowest → offline ephemeral lex lowest.
-// excludeFP is skipped (the member being removed or transferred away from).
-func SelectNextByLex(members []MemberWithMode, onlineSet map[string]bool, excludeFP string) string {
-	var onlinePersistent, onlineEphemeral, offlinePersistent, offlineEphemeral []string
-	for _, m := range members {
-		if m.FP == excludeFP {
-			continue
-		}
-		if onlineSet[m.FP] {
-			if m.Mode == models.UserModePersistent {
-				onlinePersistent = append(onlinePersistent, m.FP)
-			} else {
-				onlineEphemeral = append(onlineEphemeral, m.FP)
-			}
-		} else {
-			if m.Mode == models.UserModePersistent {
-				offlinePersistent = append(offlinePersistent, m.FP)
-			} else {
-				offlineEphemeral = append(offlineEphemeral, m.FP)
-			}
-		}
-	}
-	for _, bucket := range [][]string{onlinePersistent, onlineEphemeral, offlinePersistent, offlineEphemeral} {
-		if len(bucket) > 0 {
-			sort.Strings(bucket)
-			return bucket[0]
-		}
-	}
-	return ""
 }

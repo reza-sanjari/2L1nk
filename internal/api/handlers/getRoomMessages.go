@@ -3,7 +3,6 @@ package handlers
 import (
 	"2L1nk/internal/session"
 	"net/http"
-	"strconv"
 
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
@@ -29,19 +28,7 @@ func (h *Handler) GetRoomMessages(c echo.Context) error {
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "not a member of this room"})
 	}
 
-	limit := 50
-	if l := c.QueryParam("limit"); l != "" {
-		if v, err := strconv.Atoi(l); err == nil && v > 0 && v <= 100 {
-			limit = v
-		}
-	}
-
-	offset := 0
-	if o := c.QueryParam("offset"); o != "" {
-		if v, err := strconv.Atoi(o); err == nil && v >= 0 && v <= 1000000 {
-			offset = v
-		}
-	}
+	limit, offset := pageParams(c)
 
 	h.logg.Debug("get room messages request", zap.String("roomID", roomID), zap.Int("limit", limit), zap.Int("offset", offset))
 

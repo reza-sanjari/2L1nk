@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"2L1nk/internal/hub"
-	"2L1nk/internal/models"
 	"2L1nk/internal/session"
 	"net/http"
 
@@ -39,21 +38,10 @@ func (h *Handler) GetUserRooms(c echo.Context) error {
 
 	rooms := make([]roomResponse, 0, len(dbRooms))
 	for _, dbRoom := range dbRooms {
-		members, err := h.services.Room.GetRoomMembersWithDetails(dbRoom.ID)
+		userList, err := h.services.Room.GetRoomMembersWithDetails(dbRoom.ID)
 		if err != nil {
 			h.logg.Error("get user rooms: failed to fetch members", zap.String("roomID", dbRoom.ID), zap.Error(err))
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
-		}
-
-		userList := make([]hub.RoomMemberInfo, 0, len(members))
-		for _, m := range members {
-			userList = append(userList, hub.RoomMemberInfo{
-				Fingerprint:      m.Fingerprint,
-				Username:         m.Username,
-				X25519PublicKey:  m.X25519PublicKey,
-				Ed25519PublicKey: m.Ed25519PublicKey,
-				Mode:             models.UserMode(m.Mode),
-			})
 		}
 
 		r := roomResponse{

@@ -3,7 +3,36 @@ package hub
 import (
 	"2L1nk/internal/models"
 	"encoding/base64"
+	"sort"
 )
+
+// SelectNextByLex picks the next host or key creator. Priority:
+// online persistent → online ephemeral → offline persistent → offline ephemeral,
+// lowest fingerprint first within a group. excludeFP is skipped.
+// Used by the hub (live rooms) and the HTTP handlers (DB members), so both agree.
+func SelectNextByLex(modes map[string]models.UserMode, isOnline func(fp string) bool, excludeFP string) string {
+	var buckets [4][]string // online persistent, online ephemeral, offline persistent, offline ephemeral
+	for fp, mode := range modes {
+		if fp == excludeFP {
+			continue
+		}
+		i := 0
+		if mode != models.UserModePersistent {
+			i++
+		}
+		if !isOnline(fp) {
+			i += 2
+		}
+		buckets[i] = append(buckets[i], fp)
+	}
+	for _, b := range buckets {
+		if len(b) > 0 {
+			sort.Strings(b)
+			return b[0]
+		}
+	}
+	return ""
+}
 
 type UserStatus struct {
 	Username    string `json:"username"`

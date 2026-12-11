@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
-	"sort"
 	"strconv"
 	"time"
 
@@ -28,25 +27,46 @@ func (h *Hub) ensureRoomLoaded(roomID string) *Room {
 	if loaded == nil {
 		return nil
 	}
-	hostPtr := h.getUser(loaded.HostFP)
-	hostName := loaded.HostFP
+	room := h.bringOnline(loaded.RoomID, loaded.Name, loaded.HostFP, loaded.KeyCreatorFP, loaded.Epoch, "loaded on demand")
+	h.addMembers(room, loaded.Members)
+	return room
+}
+
+// bringOnline adds an empty hub Room built from persisted state and logs the
+// online transition. Members are added with addMembers.
+func (h *Hub) bringOnline(roomID, name, hostFP, keyCreatorFP string, epoch int64, reason string) *Room {
+	hostPtr := h.getUser(hostFP)
+	hostName := hostFP
 	if hostPtr != nil {
 		hostName = hostPtr.Username
 	}
 	room := &Room{
-		Name:              loaded.Name,
-		RoomID:            loaded.RoomID,
+		Name:              name,
+		RoomID:            roomID,
 		Host:              hostPtr,
-		HostFP:            loaded.HostFP,
+		HostFP:            hostFP,
 		HostName:          hostName,
-		KeyCreatorFP:      loaded.KeyCreatorFP,
+		KeyCreatorFP:      keyCreatorFP,
 		Users:             make(map[string]*User),
-		Epoch:             loaded.Epoch,
+		Epoch:             epoch,
 		MemberPublicKeys:  make(map[string]string),
 		MemberEd25519Keys: make(map[string]string),
 		MemberModes:       make(map[string]models.UserMode),
 	}
-	for _, m := range loaded.Members {
+	h.Rooms[roomID] = room
+	h.logg.Info("room online",
+		zap.String("roomID", roomID),
+		zap.String("roomName", name),
+		zap.String("reason", reason),
+		zap.Int("activeRooms", len(h.Rooms)),
+	)
+	return room
+}
+
+// addMembers records each member's keys and mode, and slots in those online
+// (preferring their live keys).
+func (h *Hub) addMembers(room *Room, members []MemberKeyInfo) {
+	for _, m := range members {
 		room.MemberPublicKeys[m.FP] = m.X25519PublicKey
 		room.MemberEd25519Keys[m.FP] = m.Ed25519PublicKey
 		room.MemberModes[m.FP] = m.Mode
@@ -56,13 +76,6 @@ func (h *Hub) ensureRoomLoaded(roomID string) *Room {
 			room.MemberEd25519Keys[u.Fingerprint] = base64.StdEncoding.EncodeToString(u.Ed25519PublicKey)
 		}
 	}
-	h.Rooms[roomID] = room
-	h.logg.Info("room online",
-		zap.String("roomID", room.RoomID),
-		zap.String("roomName", room.Name),
-		zap.Int("activeRooms", len(h.Rooms)),
-	)
-	return room
 }
 
 // evictIfEmpty removes the room from h.Rooms when there are no online users and
@@ -89,10 +102,18 @@ func (h *Hub) evictIfEmpty(room *Room, reason string) {
 
 func (h *Hub) handleInboundMessage(msg WSMessageEnvelope) {
 	switch msg.Type {
+	case models.Signal, models.VoiceJoined, models.VoiceLeft:
+		if !msg.Sender.sigLimiter.Allow() {
+			h.logg.Warn("signal rate limit exceeded, dropping",
+				zap.String("type", string(msg.Type)),
+				zap.String("fingerprint", msg.Sender.Fingerprint),
+			)
+			return
+		}
+	}
+	switch msg.Type {
 	case models.Message:
 		h.handleMessageEnvelope(msg)
-	case models.Auth:
-		h.handleReAuth(msg)
 	case models.Signal:
 		h.handleSignal(msg)
 	case models.VoiceJoined:
@@ -120,7 +141,7 @@ func (h *Hub) handleMessageEnvelope(msg WSMessageEnvelope) {
 	err := json.Unmarshal(msg.Payload, &payload)
 	h.logg.Debug("message received", zap.String("user", msg.Sender.Username))
 	if err != nil {
-		h.logg.Error("Failed to unmarshal payload", zap.String("payload", string(msg.Payload)), zap.Error(err))
+		h.logg.Error("Failed to unmarshal payload", zap.Int("payloadBytes", len(msg.Payload)), zap.Error(err))
 		return
 	}
 
@@ -132,6 +153,7 @@ func (h *Hub) handleMessageEnvelope(msg WSMessageEnvelope) {
 
 	if !h.isUserInRoom(msg.Sender, targetRoom) {
 		h.logg.Debug("message not sent", zap.String("error", "user not in room"), zap.String("fingerprint", msg.Sender.Username))
+		h.evictIfEmpty(targetRoom, "message rejected")
 		return
 	}
 
@@ -197,21 +219,22 @@ func (h *Hub) handleMessageEnvelope(msg WSMessageEnvelope) {
 	h.sendMessageToRoom(targetRoom, data)
 
 	sigTs, _ := strconv.ParseInt(payload.Timestamp, 10, 64)
-	h.emit(HubEvent{
-		Type: HubEventMessageCreated,
-		Payload: MessageCreatedPayload{
-			ID:           uuid.NewString(),
-			RoomID:       payload.RoomID,
-			SenderFP:     msg.Sender.Fingerprint,
-			SenderMode:   msg.Sender.Mode,
-			Epoch:        int64(payload.Epoch),
-			Ciphertext:   payload.Ciphertext,
-			Signature:    payload.Signature,
-			SigTimestamp: sigTs,
-			SigNonce:     payload.Nonce,
-			CreatedAt:    time.Now().Unix(),
-		},
-	})
+	select {
+	case h.MessagesToSave <- MessageCreatedPayload{
+		ID:           uuid.NewString(),
+		RoomID:       payload.RoomID,
+		SenderFP:     msg.Sender.Fingerprint,
+		SenderMode:   msg.Sender.Mode,
+		Epoch:        int64(payload.Epoch),
+		Ciphertext:   payload.Ciphertext,
+		Signature:    payload.Signature,
+		SigTimestamp: sigTs,
+		SigNonce:     payload.Nonce,
+		CreatedAt:    time.Now().Unix(),
+	}:
+	default:
+		h.logg.Error("message save queue full, message not stored", zap.String("roomID", payload.RoomID))
+	}
 }
 
 // verifyMessageSignature enforces V-02: every chat message must carry an
@@ -261,14 +284,6 @@ func (h *Hub) sendMessageAuthError(u *User, roomID string, cause error) {
 		Payload: json.RawMessage(payload),
 	})
 	h.sendToUser(u, envelope)
-}
-
-func (h *Hub) handleReAuth(msg WSMessageEnvelope) {
-	// User is already registered in the hub (ReadPump only runs for authenticated users).
-	// A duplicate auth message is ignored for now.
-	h.logg.Debug("re-auth envelope received, ignoring",
-		zap.String("user", msg.Sender.Fingerprint),
-	)
 }
 
 func (h *Hub) handleRegisterRoom(req CreateRoomRequest) {
@@ -516,42 +531,9 @@ func (h *Hub) handleAddToRoom(req AddToRoomRequest) {
 func (h *Hub) handleRestoreRoom(req RestoreRoomRequest) {
 	room, exists := h.Rooms[req.RoomID]
 	if !exists {
-		hostPtr := h.getUser(req.HostFP)
-		hostName := req.HostFP
-		if hostPtr != nil {
-			hostName = hostPtr.Username
-		}
-		room = &Room{
-			Name:              req.RoomName,
-			RoomID:            req.RoomID,
-			Host:              hostPtr,
-			HostFP:            req.HostFP,
-			HostName:          hostName,
-			KeyCreatorFP:      req.KeyCreatorFP,
-			Users:             make(map[string]*User),
-			Epoch:             req.Epoch,
-			MemberPublicKeys:  make(map[string]string),
-			MemberEd25519Keys: make(map[string]string),
-			MemberModes:       make(map[string]models.UserMode),
-		}
-		h.Rooms[req.RoomID] = room
-		h.logg.Info("room online",
-			zap.String("roomID", req.RoomID),
-			zap.String("roomName", req.RoomName),
-			zap.String("reason", "restored on member connect"),
-			zap.Int("activeRooms", len(h.Rooms)),
-		)
+		room = h.bringOnline(req.RoomID, req.RoomName, req.HostFP, req.KeyCreatorFP, req.Epoch, "restored on member connect")
 	}
-	for _, m := range req.Members {
-		room.MemberPublicKeys[m.FP] = m.X25519PublicKey
-		room.MemberEd25519Keys[m.FP] = m.Ed25519PublicKey
-		room.MemberModes[m.FP] = m.Mode
-		if u := h.getUser(m.FP); u != nil {
-			room.Users[u.Fingerprint] = u
-			room.MemberPublicKeys[u.Fingerprint] = u.X25519PublicKey // prefer live key
-			room.MemberEd25519Keys[u.Fingerprint] = base64.StdEncoding.EncodeToString(u.Ed25519PublicKey)
-		}
-	}
+	h.addMembers(room, req.Members)
 	h.logg.Debug("room restored: member slots populated", zap.String("roomID", req.RoomID), zap.Int("totalMembers", len(req.Members)), zap.Int("onlineMembers", len(room.Users)), zap.Bool("hasPendingRotation", req.HasPendingRotation))
 
 	if req.HasPendingRotation && h.getUser(req.KeyCreatorFP) != nil {
@@ -629,37 +611,12 @@ func (h *Hub) handleRemoveFromRoom(req RemoveFromRoomRequest) {
 	h.broadcastRotation(room, false)
 }
 
-// selectNextByLex picks the next host or key creator using the priority:
-// online persistent lex lowest → online ephemeral lex lowest →
-// offline persistent lex lowest → offline ephemeral lex lowest.
-// Excludes excludeFP. Uses room.Users for online status and room.MemberModes for mode info.
+// selectNextByLex picks the next host or key creator for a live room.
 func (h *Hub) selectNextByLex(room *Room, excludeFP string) string {
-	var onlinePersistent, onlineEphemeral, offlinePersistent, offlineEphemeral []string
-	for fp, mode := range room.MemberModes {
-		if fp == excludeFP {
-			continue
-		}
-		if _, online := room.Users[fp]; online {
-			if mode == models.UserModePersistent {
-				onlinePersistent = append(onlinePersistent, fp)
-			} else {
-				onlineEphemeral = append(onlineEphemeral, fp)
-			}
-		} else {
-			if mode == models.UserModePersistent {
-				offlinePersistent = append(offlinePersistent, fp)
-			} else {
-				offlineEphemeral = append(offlineEphemeral, fp)
-			}
-		}
-	}
-	for _, bucket := range [][]string{onlinePersistent, onlineEphemeral, offlinePersistent, offlineEphemeral} {
-		if len(bucket) > 0 {
-			sort.Strings(bucket)
-			return bucket[0]
-		}
-	}
-	return ""
+	return SelectNextByLex(room.MemberModes, func(fp string) bool {
+		_, online := room.Users[fp]
+		return online
+	}, excludeFP)
 }
 
 // handleBroadcastToRoom sends pre-marshaled data to all online members of a room by ID.
@@ -686,8 +643,8 @@ func (h *Hub) broadcastMemberLeft(room *Room, fp string) {
 	h.sendMessageToRoom(room, envelope)
 }
 
-// broadcastRotation sets PendingRotation and sends a RoomKeyRotation WS message to all
-// online members. Uses room.KeyCreatorFP as the key creator (caller must set it first).
+// broadcastRotation sets PendingRotation and sends a RoomKeyRotation WS message to
+// the key creator if online. Uses room.KeyCreatorFP as the key creator (caller must set it first).
 // If emitEvent is true, emits HubEventKeyRotationTriggered for DB persistence.
 func (h *Hub) broadcastRotation(room *Room, emitEvent bool) {
 	room.PendingRotation = &PendingRotation{
@@ -696,44 +653,9 @@ func (h *Hub) broadcastRotation(room *Room, emitEvent bool) {
 		TriggeredAt:  time.Now(),
 	}
 
-	// Refresh online member keys in the cache.
-	for fp, u := range room.Users {
-		room.MemberPublicKeys[fp] = u.X25519PublicKey
-		room.MemberEd25519Keys[fp] = base64.StdEncoding.EncodeToString(u.Ed25519PublicKey)
-	}
-
-	// Build full member list (online + offline persistent) from cache.
-	members := make([]MemberWithKey, 0, len(room.MemberPublicKeys))
-	for fp, key := range room.MemberPublicKeys {
-		members = append(members, MemberWithKey{
-			Fingerprint:      fp,
-			X25519PublicKey:  key,
-			Ed25519PublicKey: room.MemberEd25519Keys[fp],
-		})
-	}
-
-	payloadBytes, err := json.Marshal(RoomKeyRotationPayload{
-		RoomID:       room.RoomID,
-		Epoch:        room.Epoch,
-		KeyCreatorFP: room.KeyCreatorFP,
-		Members:      members,
-	})
-	if err != nil {
-		h.logg.Error("failed to marshal rotation payload", zap.Error(err))
-		return
-	}
-	envelope, err := json.Marshal(WSMessageEnvelope{
-		Type:    models.KeyRotation,
-		Payload: json.RawMessage(payloadBytes),
-	})
-	if err != nil {
-		h.logg.Error("failed to marshal rotation envelope", zap.Error(err))
-		return
-	}
 	// Only the key creator needs the rotation signal.
-	creator := h.getUser(room.KeyCreatorFP)
-	if creator != nil {
-		h.sendToUser(creator, envelope)
+	if creator := h.getUser(room.KeyCreatorFP); creator != nil {
+		h.sendRotationToUser(creator, room)
 	}
 
 	if emitEvent {
@@ -748,8 +670,8 @@ func (h *Hub) broadcastRotation(room *Room, emitEvent bool) {
 	}
 }
 
-// sendRotationToUser delivers a rotation WS message to one specific user.
-// Used when the key creator reconnects mid-rotation.
+// sendRotationToUser delivers the current rotation request (with every member's
+// keys) to one user: the key creator, on a new rotation or when they reconnect.
 func (h *Hub) sendRotationToUser(u *User, room *Room) {
 	// Refresh online member keys.
 	for fp, online := range room.Users {

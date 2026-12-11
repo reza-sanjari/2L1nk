@@ -88,21 +88,10 @@ func (h *Handler) AddUsersToRoom(c echo.Context) error {
 
 	// Build member list from DB (authoritative, already updated) to avoid
 	// the async hub race and the hub-only-tracks-online-members limitation.
-	members, err := h.services.Room.GetRoomMembersWithDetails(roomID)
+	userList, err := h.services.Room.GetRoomMembersWithDetails(roomID)
 	if err != nil {
 		h.logg.Error("add user to room: failed to fetch room members", zap.String("roomID", roomID), zap.Error(err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
-	}
-
-	userList := make([]hub.RoomMemberInfo, 0, len(members))
-	for _, m := range members {
-		userList = append(userList, hub.RoomMemberInfo{
-			Fingerprint:      m.Fingerprint,
-			Username:         m.Username,
-			X25519PublicKey:  m.X25519PublicKey,
-			Ed25519PublicKey: m.Ed25519PublicKey,
-			Mode:             models.UserMode(m.Mode),
-		})
 	}
 
 	resp := roomResponse{
@@ -136,7 +125,9 @@ func selectKeyCreatorAfterChange(
 	if err != nil {
 		return ""
 	}
-	memberList := membersToWithMode(members)
-	onlineSet := buildOnlineSet(memberList, h)
-	return service.SelectNextByLex(memberList, onlineSet, excludeFP)
+	modes := make(map[string]models.UserMode, len(members))
+	for _, m := range members {
+		modes[m.FP] = m.Mode
+	}
+	return hub.SelectNextByLex(modes, h.IsUserOnline, excludeFP)
 }

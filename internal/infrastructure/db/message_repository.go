@@ -39,15 +39,6 @@ func (r *MessageRepository) Save(msg *MessageRecord) error {
 	return nil
 }
 
-// DeleteByRoom removes all messages for a room.
-func (r *MessageRepository) DeleteByRoom(roomID string) error {
-	_, err := r.db.Exec(`DELETE FROM messages WHERE room_id = ?`, roomID)
-	if err != nil {
-		return fmt.Errorf("delete messages by room: %w", err)
-	}
-	return nil
-}
-
 // DeleteBySenderFP removes all messages by a sender and returns the deleted row count.
 func (r *MessageRepository) DeleteBySenderFP(senderFP string) (int64, error) {
 	res, err := r.db.Exec(`DELETE FROM messages WHERE sender_fp = ?`, senderFP)

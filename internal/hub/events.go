@@ -5,7 +5,6 @@ import "2L1nk/internal/models"
 type HubEventType string
 
 const (
-	HubEventMessageCreated       HubEventType = "message_created"
 	HubEventKeyRotationTriggered HubEventType = "key_rotation_triggered"
 	HubEventHostTransferred      HubEventType = "host_transferred"
 	HubEventRoomUpdated          HubEventType = "room_updated"
