@@ -13,7 +13,8 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// Only the host may remove others, anyone may leave, only the key creator may
+// Only the host may remove others, anyone may leave (a leaving host hands over
+// to a remaining member), only the key creator may
 // upload keys and only for the current epoch, and the last member leaving
 // deletes the room.
 func TestRoomPermissions(t *testing.T) {
@@ -50,27 +51,35 @@ func TestRoomPermissions(t *testing.T) {
 		return `{"epoch":` + epoch + `,"keys":[{"recipient_fp":"m1","encrypted_key":"AA=="}]}`
 	}
 
-	steps := []struct {
+	type step struct {
 		name     string
 		fn       echo.HandlerFunc
 		caller   string
 		member   string
 		body     string
 		wantCode int
-	}{
+	}
+	steps := []step{
 		{"non-host removes other", handler.RemoveUserFromRoom, "m1", "m2", "", http.StatusForbidden},
 		{"non-creator uploads keys", handler.SubmitEpochKeys, "m1", "", keys("0"), http.StatusForbidden},
 		{"creator uploads wrong epoch", handler.SubmitEpochKeys, "host", "", keys("7"), http.StatusConflict},
 		{"creator uploads current epoch", handler.SubmitEpochKeys, "host", "", keys("0"), http.StatusOK},
+		{"creator uploads same epoch again", handler.SubmitEpochKeys, "host", "", keys("0"), http.StatusConflict},
 		{"member leaves", handler.RemoveUserFromRoom, "m2", "m2", "", http.StatusOK},
-		{"host removes other", handler.RemoveUserFromRoom, "host", "m1", "", http.StatusOK},
-		{"last member leaves", handler.RemoveUserFromRoom, "host", "host", "", http.StatusOK},
+		{"host leaves, m1 stays", handler.RemoveUserFromRoom, "host", "host", "", http.StatusOK},
 	}
-	for _, s := range steps {
-		if got := call(s.fn, s.caller, s.member, s.body); got != s.wantCode {
-			t.Fatalf("%s: code %d, want %d", s.name, got, s.wantCode)
+	run := func(steps []step) {
+		for _, s := range steps {
+			if got := call(s.fn, s.caller, s.member, s.body); got != s.wantCode {
+				t.Fatalf("%s: code %d, want %d", s.name, got, s.wantCode)
+			}
 		}
 	}
+	run(steps)
+	if room, err := roomSvc.GetRoomByID("r1"); err != nil || room == nil || room.HostFP != "m1" {
+		t.Fatalf("m1 should be host after the host left, got %+v (err %v)", room, err)
+	}
+	run([]step{{"last member leaves", handler.RemoveUserFromRoom, "m1", "m1", "", http.StatusOK}})
 	if room, err := roomSvc.GetRoomByID("r1"); err != nil || room != nil {
 		t.Fatalf("room should be deleted after the last member left, got %+v (err %v)", room, err)
 	}

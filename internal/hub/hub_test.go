@@ -18,7 +18,7 @@ func newTestHub(t *testing.T) *Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(nil, nil, logg)
+	h := New(nil, logg)
 	go h.Run()
 	return h
 }
@@ -144,7 +144,7 @@ func TestRoomLoadedWithoutKeyAsksCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(nil, nil, logg)
+	h := New(nil, logg)
 	h.SetRoomLoader(func(id string) *LoadedRoom {
 		if id != "r1" {
 			return nil
@@ -206,7 +206,7 @@ func TestCreatorReconnectLoadsOfflineRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(nil, nil, logg)
+	h := New(nil, logg)
 	h.SetRoomLoader(func(id string) *LoadedRoom {
 		return &LoadedRoom{RoomID: id, Name: "g", HostFP: "k", KeyCreatorFP: "k", Epoch: 2, NeedsKey: true,
 			Members: []MemberKeyInfo{{FP: "a"}, {FP: "k"}}}
@@ -223,5 +223,23 @@ func TestCreatorReconnectLoadsOfflineRoom(t *testing.T) {
 	}
 	if !strings.Contains(queued(k), `"type":"room_key_rotation"`) {
 		t.Fatal("key creator was not asked for the owed key")
+	}
+}
+
+// A key upload for an older epoch must not end the wait for the newer one,
+// or nobody is asked again when the key creator drops.
+func TestStaleKeyUploadKeepsNewerRotation(t *testing.T) {
+	h := newTestHub(t)
+	k := testUser("k")
+	h.RegisterUser <- k
+	h.RegisterRoom <- CreateRoomRequest{RoomID: "r1", Host: &session.User{PublicKeyFingerprint: "k"}, GroupName: "g", ResponseChan: make(chan string, 1)}
+	h.JoinRoom <- RoomMembersChangeRequest{RoomID: "r1", UserFP: "m", NewEpoch: 1, NewKeyCreatorFP: "k"}
+	h.EpochKeysSubmitted <- EpochKeysSubmittedRequest{RoomID: "r1", Epoch: 0}
+	waitHub(h)
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if pr := h.Rooms["r1"].PendingRotation; pr == nil || pr.Epoch != 1 {
+		t.Fatalf("pending rotation for epoch 1 was cleared by an epoch 0 upload: %+v", pr)
 	}
 }

@@ -122,7 +122,24 @@ func (h *Hub) GetRoom(roomID string) *UserRoomInfo {
 	if !ok {
 		return nil
 	}
+	info := roomInfo(room)
+	return &info
+}
 
+func (h *Hub) GetUserRooms(userFingerprint string) []UserRoomInfo {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var rooms []UserRoomInfo
+	for _, room := range h.Rooms {
+		if _, ok := room.Users[userFingerprint]; ok {
+			rooms = append(rooms, roomInfo(room))
+		}
+	}
+	return rooms
+}
+
+// roomInfo snapshots a live room with its online members. Caller holds h.mu.
+func roomInfo(room *Room) UserRoomInfo {
 	var users []RoomMemberInfo
 	for _, user := range room.Users {
 		users = append(users, RoomMemberInfo{
@@ -133,8 +150,7 @@ func (h *Hub) GetRoom(roomID string) *UserRoomInfo {
 			Ed25519PublicKey: base64.StdEncoding.EncodeToString(user.Ed25519PublicKey),
 		})
 	}
-
-	return &UserRoomInfo{
+	return UserRoomInfo{
 		RoomID:       room.RoomID,
 		Name:         room.Name,
 		Host:         roomHostInfo(room),
@@ -142,38 +158,4 @@ func (h *Hub) GetRoom(roomID string) *UserRoomInfo {
 		Epoch:        room.Epoch,
 		KeyCreatorFP: keyCreatorFP(room),
 	}
-}
-
-func (h *Hub) GetUserRooms(userFingerprint string) []UserRoomInfo {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	var rooms []UserRoomInfo
-
-	for _, room := range h.Rooms {
-		if _, ok := room.Users[userFingerprint]; !ok {
-			continue
-		}
-
-		var users []RoomMemberInfo
-		for _, user := range room.Users {
-			users = append(users, RoomMemberInfo{
-				Username:         user.Username,
-				Fingerprint:      user.Fingerprint,
-				Mode:             user.Mode,
-				X25519PublicKey:  user.X25519PublicKey,
-				Ed25519PublicKey: base64.StdEncoding.EncodeToString(user.Ed25519PublicKey),
-			})
-		}
-
-		rooms = append(rooms, UserRoomInfo{
-			RoomID:       room.RoomID,
-			Name:         room.Name,
-			Host:         roomHostInfo(room),
-			Users:        users,
-			Epoch:        room.Epoch,
-			KeyCreatorFP: keyCreatorFP(room),
-		})
-	}
-
-	return rooms
 }

@@ -85,15 +85,10 @@ func (h *Hub) addMembers(room *Room, members []MemberKeyInfo) {
 // evictIfEmpty removes the room from h.Rooms when there are no online users and
 // no active voice participants, logging the offline transition. Used after
 // handlers that may have brought the room online for a single action.
-func (h *Hub) evictIfEmpty(room *Room, reason string) {
-	if room == nil {
-		return
-	}
-	if len(room.Users) > 0 {
-		return
-	}
-	if len(room.VoiceUsers) > 0 {
-		return
+// Reports whether the room was removed.
+func (h *Hub) evictIfEmpty(room *Room, reason string) bool {
+	if room == nil || len(room.Users) > 0 || len(room.VoiceUsers) > 0 {
+		return false
 	}
 	delete(h.Rooms, room.RoomID)
 	h.logg.Info("room offline",
@@ -102,6 +97,7 @@ func (h *Hub) evictIfEmpty(room *Room, reason string) {
 		zap.String("reason", reason),
 		zap.Int("activeRooms", len(h.Rooms)),
 	)
+	return true
 }
 
 func (h *Hub) handleInboundMessage(msg WSMessageEnvelope) {
@@ -421,14 +417,7 @@ func (h *Hub) handleUnregisterUser(user *User) {
 			)
 		}
 
-		if len(room.Users) == 0 && len(room.VoiceUsers) == 0 {
-			delete(h.Rooms, room.RoomID)
-			h.logg.Info("room offline",
-				zap.String("roomID", room.RoomID),
-				zap.String("roomName", room.Name),
-				zap.String("reason", "last user disconnected"),
-				zap.Int("activeRooms", len(h.Rooms)),
-			)
+		if h.evictIfEmpty(room, "last user disconnected") {
 			continue
 		}
 
@@ -703,8 +692,12 @@ func (h *Hub) handleEpochKeysSubmitted(req EpochKeysSubmittedRequest) {
 		h.logg.Debug("epoch keys submitted but room not in hub, skipping delivery", zap.String("roomID", req.RoomID), zap.Int64("epoch", req.Epoch))
 		return
 	}
-	room.PendingRotation = nil
-	h.logg.Debug("pending rotation cleared", zap.String("roomID", req.RoomID), zap.Int64("epoch", req.Epoch))
+	// A member change may have moved the room on while this upload was in flight;
+	// only an upload for the awaited epoch ends the wait.
+	if room.PendingRotation != nil && room.PendingRotation.Epoch == req.Epoch {
+		room.PendingRotation = nil
+		h.logg.Debug("pending rotation cleared", zap.String("roomID", req.RoomID), zap.Int64("epoch", req.Epoch))
+	}
 
 	delivered := 0
 	for _, entry := range req.Keys {

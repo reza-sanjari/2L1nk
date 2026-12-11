@@ -118,7 +118,7 @@ func (s *GateService) GetUserByFingerprint(fingerprint string) (*infradb.UserRec
 	return s.userRepo.GetByFingerprint(fingerprint)
 }
 
-// GetAllUsers returns all persistent users from the DB.
+// GetAllUsers returns all users from the DB, ephemeral ones included.
 func (s *GateService) GetAllUsers() ([]infradb.UserRecord, error) {
 	return s.userRepo.GetAllUsers()
 }

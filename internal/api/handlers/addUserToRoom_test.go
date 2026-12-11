@@ -90,7 +90,7 @@ func newTestHandler(t *testing.T) (*Handler, *infradb.UserRepository, *service.R
 		service.NewGateService(nil, nil, userRepo, logg),
 		roomSvc,
 		service.NewMessageService(infradb.NewMessageRepository(database), logg))
-	h := hub.New(nil, nil, logg)
+	h := hub.New(nil, logg)
 	go h.Run()
 	return NewHandler(services, h, nil, logg, nil), userRepo, roomSvc
 }

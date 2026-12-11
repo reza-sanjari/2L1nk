@@ -32,7 +32,6 @@ type Hub struct {
 	// handling one request; exported getters called from other goroutines take RLock.
 	mu            sync.RWMutex
 	logg          *logger.Logger
-	s             *session.Store
 	msgNonceStore *utils.NonceStore
 	loadRoom      RoomLoader
 	Rooms         map[string]*Room
@@ -93,10 +92,9 @@ func (h *Hub) SetRoomLoader(loader RoomLoader) {
 	h.loadRoom = loader
 }
 
-func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger) *Hub {
+func New(msgNonceStore *utils.NonceStore, logg *logger.Logger) *Hub {
 	return &Hub{
 		logg:               logg,
-		s:                  s,
 		msgNonceStore:      msgNonceStore,
 		Rooms:              make(map[string]*Room),
 		Users:              make(map[string]*User),

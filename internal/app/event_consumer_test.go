@@ -36,7 +36,7 @@ func TestLateRotationEventKeepsNewerEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := hub.New(nil, nil, logg)
+	h := hub.New(nil, logg)
 	startEventConsumer(h, nil, roomSvc, nil, logg)
 	// Late event from a disconnect handled at epoch 5.
 	h.Events <- hub.HubEvent{Type: hub.HubEventKeyRotationTriggered, Payload: hub.KeyRotationTriggeredPayload{RoomID: "r1", Epoch: 5, KeyCreatorFP: "x"}}

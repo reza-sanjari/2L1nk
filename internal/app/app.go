@@ -77,7 +77,7 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 
 	services := service.NewContainer(healthSvc, gateSvc, roomSvc, msgSvc)
 
-	mainHub := hub.New(sessionStore, msgNonceStore, logg)
+	mainHub := hub.New(msgNonceStore, logg)
 	mainHub.SetRoomLoader(func(roomID string) *hub.LoadedRoom {
 		room, err := roomSvc.GetRoomByID(roomID)
 		if err != nil || room == nil {

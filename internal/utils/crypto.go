@@ -39,6 +39,11 @@ func VerifySignature(pubKey ed25519.PublicKey, canonical string, sigBase64 strin
 	if len(sigBytes) != ed25519.SignatureSize {
 		return fmt.Errorf("invalid signature length")
 	}
+	// The decoder ignores padding bits and newlines, so several strings decode to
+	// one signature; accept only the canonical one, as callers use it as replay key.
+	if base64.StdEncoding.EncodeToString(sigBytes) != sigBase64 {
+		return fmt.Errorf("non-canonical signature encoding")
+	}
 	if !ed25519.Verify(pubKey, []byte(canonical), sigBytes) {
 		return fmt.Errorf("signature mismatch")
 	}
@@ -122,8 +127,8 @@ func AuthErrorStatus(err error) int {
 
 // VerifySignedRequest is the single unified verifier used by the HTTP
 // signature middleware, the WS first-message auth, and the gate PoP check.
-// It validates the timestamp window, rejects replayed requests via the
-// nonce store, and verifies the Ed25519 signature over the canonical.
+// It validates the timestamp window, verifies the Ed25519 signature over the
+// canonical, and rejects replayed requests via the nonce store.
 //
 // replayKey lets the caller choose what identifier goes into the nonce store.
 // HTTP and WS both pass the signature bytes; callers are free to pass any
@@ -143,11 +148,12 @@ func VerifySignedRequest(
 	if _, err := VerifyTimestamp(timestampRaw, window); err != nil {
 		return err
 	}
-	if !ns.Add(replayKey) {
-		return ErrAuthReplay
-	}
+	// Check the signature first so forged requests never fill the nonce store.
 	if err := VerifySignature(pubKey, canonical, signatureB64); err != nil {
 		return ErrAuthSignature
+	}
+	if !ns.Add(replayKey) {
+		return ErrAuthReplay
 	}
 	return nil
 }

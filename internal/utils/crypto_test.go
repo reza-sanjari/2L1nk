@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,6 +18,14 @@ func TestVerifySignedRequest(t *testing.T) {
 	canon := HTTPCanonical("POST", "/api/rooms", now, HashBodyHex([]byte("{}")), "n1")
 	sign := func(c string) string { return base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(c))) }
 	sig := sign(canon)
+	// reencode flips the unused low bits of the last data character: same bytes, different string.
+	reencode := func(s string) string {
+		const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+		b := []byte(s)
+		i := len(b) - 3 // 64-byte signature ends in "X=="
+		b[i] = alpha[strings.IndexByte(alpha, b[i])^1]
+		return string(b)
+	}
 	ns := NewNonceStore(time.Minute)
 	const w = 30 * time.Second
 
@@ -30,6 +39,8 @@ func TestVerifySignedRequest(t *testing.T) {
 		want           error
 	}{
 		{"replay", pub, canon, now, sig, ErrAuthReplay},
+		{"replay with re-encoded signature", pub, canon, now, reencode(sig), ErrAuthSignature},
+		{"replay with newline in signature", pub, canon, now, sig[:10] + "\n" + sig[10:], ErrAuthSignature},
 		{"expired", pub, HTTPCanonical("POST", "/api/rooms", old, "", "n2"), old, sign(HTTPCanonical("POST", "/api/rooms", old, "", "n2")), ErrAuthWindow},
 		{"bad timestamp", pub, canon, "abc", sign(canon + "x"), ErrAuthTimestamp},
 		{"wrong key", otherPub, canon, now, sign(canon + "1"), ErrAuthSignature},

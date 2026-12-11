@@ -53,7 +53,7 @@ func (r *UserRepository) Create(u *UserRecord) error {
 	return nil
 }
 
-// GetAllUsers returns all persistent users.
+// GetAllUsers returns all users, ephemeral ones included.
 func (r *UserRepository) GetAllUsers() ([]UserRecord, error) {
 	rows, err := r.db.Query(
 		`SELECT fingerprint, public_key, x25519_public_key, username, mode, created_at FROM users`,
