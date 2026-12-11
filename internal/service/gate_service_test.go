@@ -1,6 +1,10 @@
 package service
 
 import (
+	"path/filepath"
+
+	"2L1nk/internal/db"
+	"2L1nk/internal/models"
 	"crypto/ed25519"
 	"errors"
 	"testing"
@@ -58,5 +62,46 @@ func TestAuthorizeTakenUsernameKeepsInvite(t *testing.T) {
 	}
 	if g.Key() == key {
 		t.Fatal("single-use key should rotate after a successful login")
+	}
+}
+
+// An ephemeral name is free again once its session ends, but not while it is
+// live; a persistent user's name stays taken.
+func TestEphemeralNameFreedAfterSession(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	g, err := gate.New(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := session.NewStore()
+	svc := NewGateService(g, store, infradb.NewUserRepository(database), nil)
+	login := func(name string, mode models.UserMode) (*GateResult, error) {
+		pub, _, _ := ed25519.GenerateKey(nil) // ephemeral logins get fresh keys every time
+		return svc.Authorize(GateRequest{GateToken: g.Key(), PublicKey: pub, X25519PublicKey: make([]byte, 32), Username: name, Mode: mode})
+	}
+
+	first, err := login("alice", models.UserModeEphemeral)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := login("alice", models.UserModeEphemeral); !errors.Is(err, ErrUsernameTaken) {
+		t.Fatalf("name of a live session: got %v, want ErrUsernameTaken", err)
+	}
+	store.Remove(first.SessionID) // what ws.go does when an ephemeral user disconnects
+	if _, err := login("alice", models.UserModeEphemeral); err != nil {
+		t.Fatalf("ephemeral name should be free after its session ended: %v", err)
+	}
+
+	bob, err := login("bob", models.UserModePersistent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Remove(bob.SessionID)
+	if _, err := login("bob", models.UserModeEphemeral); !errors.Is(err, ErrUsernameTaken) {
+		t.Fatalf("persistent name: got %v, want ErrUsernameTaken", err)
 	}
 }

@@ -52,6 +52,18 @@ func (s *Store) Get(sessionID string) (*User, bool) {
 	return u, ok
 }
 
+// HasUsername reports whether a live session uses the given username.
+func (s *Store) HasUsername(name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, u := range s.sessions {
+		if u.Username == name && time.Since(s.createdAt[id]) <= sessionTTL {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) Remove(sessionID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

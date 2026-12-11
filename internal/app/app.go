@@ -87,6 +87,10 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 		if err != nil {
 			return nil
 		}
+		hasKeys, err := roomSvc.HasKeySlots(roomID, room.CurrentEpoch)
+		if err != nil {
+			return nil
+		}
 		return &hub.LoadedRoom{
 			RoomID:       room.ID,
 			Name:         room.Name,
@@ -94,6 +98,7 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 			KeyCreatorFP: room.KeyCreatorFP,
 			Epoch:        room.CurrentEpoch,
 			Members:      hubMembers,
+			NeedsKey:     !hasKeys,
 		}
 	})
 	go mainHub.Run()

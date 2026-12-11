@@ -65,6 +65,7 @@ func (s *GateService) Authorize(req GateRequest) (*GateResult, error) {
 		if err != nil {
 			return nil, err
 		}
+		taken = taken || s.store.HasUsername(req.Username)
 		if taken {
 			if !s.gate.Matches(req.GateToken) {
 				return nil, ErrInvalidGateKey

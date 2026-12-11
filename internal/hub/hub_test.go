@@ -1,6 +1,10 @@
 package hub
 
 import (
+	"encoding/json"
+	"strings"
+
+	"2L1nk/internal/models"
 	"testing"
 	"time"
 
@@ -117,5 +121,80 @@ func TestClosingNewerTabKeepsOlderTab(t *testing.T) {
 	waitHub(h)
 	if h.IsUserOnline("fp1") || h.GetRoom("r1") != nil {
 		t.Fatal("user and room should be offline after the last tab closed")
+	}
+}
+
+// queued returns every message waiting in u's outgoing queue as one string.
+func queued(u *User) string {
+	var all string
+	for {
+		select {
+		case m := <-u.OutGoingMessages:
+			all += string(m) + "\n"
+		default:
+			return all
+		}
+	}
+}
+
+// A room brought back from the DB with no key for its epoch must still ask the
+// key creator for one when they come online (else nobody can read or send).
+func TestRoomLoadedWithoutKeyAsksCreator(t *testing.T) {
+	logg, err := logger.New(logger.Config{Level: "error", SuppressStdout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(nil, nil, logg)
+	h.SetRoomLoader(func(id string) *LoadedRoom {
+		if id != "r1" {
+			return nil
+		}
+		return &LoadedRoom{RoomID: "r1", Name: "g", HostFP: "a", KeyCreatorFP: "k", Epoch: 3, NeedsKey: true,
+			Members: []MemberKeyInfo{{FP: "a"}, {FP: "k"}}}
+	})
+	go h.Run()
+
+	a := testUser("a")
+	h.RegisterUser <- a
+	// A plain member joining voice loads the room on demand.
+	h.InboundMessages <- WSMessageEnvelope{Type: models.VoiceJoined, Payload: json.RawMessage(`{"room_id":"r1"}`), Sender: a}
+
+	k := testUser("k")
+	h.RegisterUser <- k
+	h.AddToRoom <- AddToRoomRequest{RoomID: "r1", User: k}
+	waitHub(h)
+
+	if !strings.Contains(queued(k), `"type":"room_key_rotation"`) {
+		t.Fatal("key creator was never asked for the missing room key")
+	}
+}
+
+// Removing a member who is in voice must take them out of voice and tell the
+// others, and the room must still go offline once everyone leaves.
+func TestRemovedMemberLeavesVoice(t *testing.T) {
+	h := newTestHub(t)
+	a, b := testUser("a"), testUser("b")
+	h.RegisterUser <- a
+	h.RegisterUser <- b
+	resp := make(chan string)
+	h.RegisterRoom <- CreateRoomRequest{RoomID: "r1", Host: &session.User{PublicKeyFingerprint: "a"}, GroupName: "g", ResponseChan: resp}
+	if <-resp == "" {
+		t.Fatal("room not created")
+	}
+	h.JoinRoom <- RoomMembersChangeRequest{RoomID: "r1", UserFP: "b", NewEpoch: 1, NewKeyCreatorFP: "a"}
+	h.InboundMessages <- WSMessageEnvelope{Type: models.VoiceJoined, Payload: json.RawMessage(`{"room_id":"r1"}`), Sender: b}
+	waitHub(h)
+	queued(a)
+
+	h.RemoveFromRoom <- RemoveFromRoomRequest{RoomID: "r1", MemberFP: "b", NewEpoch: 2, NewKeyCreatorFP: "a"}
+	waitHub(h)
+	if !strings.Contains(queued(a), `"type":"voice_left"`) {
+		t.Fatal("others were not told the removed member left voice")
+	}
+
+	h.UnregisterUser <- a
+	waitHub(h)
+	if h.GetRoom("r1") != nil {
+		t.Fatal("room stayed online with nobody in it")
 	}
 }

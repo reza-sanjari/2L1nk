@@ -24,6 +24,7 @@ type LoadedRoom struct {
 	KeyCreatorFP string
 	Epoch        int64
 	Members      []MemberKeyInfo
+	NeedsKey     bool // no key slots stored for Epoch yet
 }
 
 type Hub struct {

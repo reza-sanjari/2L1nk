@@ -29,6 +29,10 @@ func (h *Hub) ensureRoomLoaded(roomID string) *Room {
 	}
 	room := h.bringOnline(loaded.RoomID, loaded.Name, loaded.HostFP, loaded.KeyCreatorFP, loaded.Epoch, "loaded on demand")
 	h.addMembers(room, loaded.Members)
+	if loaded.NeedsKey {
+		// Mark the key as owed; handleAddToRoom asks the creator once they connect.
+		room.PendingRotation = &PendingRotation{Epoch: room.Epoch, KeyCreatorFP: room.KeyCreatorFP, TriggeredAt: time.Now()}
+	}
 	return room
 }
 
@@ -566,6 +570,10 @@ func (h *Hub) handleRemoveFromRoom(req RemoveFromRoomRequest) {
 	}
 
 	// Notify all online members (including the removed user) before evicting them.
+	if _, inVoice := room.VoiceUsers[req.MemberFP]; inVoice {
+		delete(room.VoiceUsers, req.MemberFP)
+		h.broadcastVoiceLeft(room, req.MemberFP)
+	}
 	h.broadcastMemberLeft(room, req.MemberFP)
 
 	delete(room.Users, req.MemberFP)
