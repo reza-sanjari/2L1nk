@@ -16,7 +16,13 @@ func RegisterRoutes(e *echo.Echo, h *handlers.Handler, store *session.Store, ns 
 	e.HideBanner = true
 	e.HidePort = true
 
+	// Take the client IP from X-Forwarded-For only when the request comes from a
+	// local proxy (loopback, e.g. cloudflared); otherwise use the socket address,
+	// so clients cannot spoof their IP to dodge rate limits.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader(echo.TrustLinkLocal(false), echo.TrustPrivateNet(false))
+
 	// Security middleware
+	e.Use(middleware.BodyLimit("1M"))
 	e.Use(middleware.RequestID())
 	e.Use(middleware.Secure())
 	e.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStore(100)))

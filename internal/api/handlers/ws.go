@@ -54,6 +54,11 @@ func (h *Handler) Ws(c echo.Context) error {
 		log.Printf("failed to send initiated message: %v", err)
 	}
 
+	// Cap message size for the whole connection, and give an unauthenticated
+	// client 10s to send its auth message (cleared once auth succeeds).
+	ws.SetReadLimit(1 << 20)
+	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+
 	// 1. read first message
 	_, raw, err := ws.ReadMessage()
 	if err != nil {
@@ -104,6 +109,7 @@ func (h *Handler) Ws(c echo.Context) error {
 		h.logg.Warn("websocket closed: auth rejected", zap.String("sessionId", auth.SessionID), zap.Error(err))
 		return nil
 	}
+	_ = ws.SetReadDeadline(time.Time{})
 
 	x25519Key := base64.StdEncoding.EncodeToString(activeUser.X25519PublicKey)
 	newUser := hub.NewUser(activeUser.PublicKeyFingerprint, activeUser.Username, x25519Key, activeUser.PublicKey, ws, activeUser.Mode, h.logg)

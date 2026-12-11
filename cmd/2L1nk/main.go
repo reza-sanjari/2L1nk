@@ -61,12 +61,12 @@ func runServer(tempMode bool) {
 	defer func() {
 		os.Remove(pidPath)
 		if tempMode {
-			// Give the server a moment to release file handles.
-			time.Sleep(100 * time.Millisecond)
-			_ = utils.SecureDelete(cfg.DBPath)
-			_ = utils.SecureDelete(cfg.DBPath + "-shm")
-			_ = utils.SecureDelete(cfg.DBPath + "-wal")
-			_ = utils.SecureDelete(derivePathWithExt(cfg.DBPath, ".log"))
+			// a.Stop has closed the DB, so the files are no longer held open.
+			for _, p := range []string{cfg.DBPath, cfg.DBPath + "-shm", cfg.DBPath + "-wal", derivePathWithExt(cfg.DBPath, ".log")} {
+				if err := utils.SecureDelete(p); err != nil {
+					log.Printf("tempserver: failed to wipe %s: %v", p, err)
+				}
+			}
 		}
 	}()
 

@@ -51,6 +51,28 @@ type GateResult struct {
 }
 
 func (s *GateService) Authorize(req GateRequest) (*GateResult, error) {
+	fp := utils.FingerprintEd25519(req.PublicKey)
+
+	existing, err := s.userRepo.GetByFingerprint(fp)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check the username before consuming a gate use, so a taken name does not
+	// burn a single-use invite. Only reveal "taken" to holders of a valid key.
+	if existing == nil || req.Username != existing.Username {
+		taken, err := s.userRepo.UsernameExists(req.Username)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			if !s.gate.Matches(req.GateToken) {
+				return nil, ErrInvalidGateKey
+			}
+			return nil, ErrUsernameTaken
+		}
+	}
+
 	validated, err := s.gate.Validate(req.GateToken)
 	if err != nil {
 		return nil, err
@@ -59,20 +81,7 @@ func (s *GateService) Authorize(req GateRequest) (*GateResult, error) {
 		return nil, ErrInvalidGateKey
 	}
 
-	fp := utils.FingerprintEd25519(req.PublicKey)
-
-	existing, err := s.userRepo.GetByFingerprint(fp)
-	if err != nil {
-		return nil, err
-	}
 	if existing == nil {
-		taken, err := s.userRepo.UsernameExists(req.Username)
-		if err != nil {
-			return nil, err
-		}
-		if taken {
-			return nil, ErrUsernameTaken
-		}
 		if err := s.userRepo.Create(&infradb.UserRecord{
 			Fingerprint:     fp,
 			PublicKey:       base64.StdEncoding.EncodeToString(req.PublicKey),
@@ -83,18 +92,9 @@ func (s *GateService) Authorize(req GateRequest) (*GateResult, error) {
 		}); err != nil {
 			return nil, err
 		}
-	} else {
-		if req.Username != existing.Username {
-			taken, err := s.userRepo.UsernameExists(req.Username)
-			if err != nil {
-				return nil, err
-			}
-			if taken {
-				return nil, ErrUsernameTaken
-			}
-			if err := s.userRepo.UpdateUsername(fp, req.Username); err != nil {
-				return nil, err
-			}
+	} else if req.Username != existing.Username {
+		if err := s.userRepo.UpdateUsername(fp, req.Username); err != nil {
+			return nil, err
 		}
 	}
 

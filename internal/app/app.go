@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"time"
@@ -25,6 +26,7 @@ import (
 type App struct {
 	server *server.Server
 	logger *logger.Logger
+	db     *sql.DB
 }
 
 // New wires up the application. logFile is an optional path for log output.
@@ -114,6 +116,7 @@ func New(cfg *config.Config, g *gate.Gate, logFile string, suppressStdout bool) 
 	return &App{
 		server: srv,
 		logger: logg,
+		db:     database,
 	}
 }
 
@@ -124,5 +127,11 @@ func (a *App) Start() error {
 
 func (a *App) Stop(ctx context.Context) error {
 	defer a.logger.Sync()
-	return a.server.Stop(ctx)
+	err := a.server.Stop(ctx)
+	// Close the DB so SQLite checkpoints the WAL and releases its file handles;
+	// --tempserver can only wipe the files after this.
+	if cerr := a.db.Close(); cerr != nil && err == nil {
+		err = cerr
+	}
+	return err
 }

@@ -109,6 +109,14 @@ func (g *Gate) refreshActiveLocked() {
 	g.maxUses = active.MaxUses
 }
 
+// Matches reports whether candidate is the current key, without using it up.
+func (g *Gate) Matches(candidate string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refreshActiveLocked()
+	return candidate == g.key
+}
+
 // Validate checks the provided key.
 // If valid, increments usage and rotates if the limit is reached.
 func (g *Gate) Validate(candidate string) (bool, error) {
