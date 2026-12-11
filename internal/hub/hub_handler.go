@@ -402,7 +402,7 @@ func (h *Hub) handleUnregisterUser(user *User) {
 					room.HostName = newHostPtr.Username
 				} else {
 					room.Host = nil
-					// HostName left stale; will be corrected on next RestoreRoom.
+					// HostName left stale; corrected when the room is next loaded.
 				}
 			} else {
 				room.Host = nil
@@ -497,14 +497,14 @@ func (h *Hub) handleJoinRoom(req RoomMembersChangeRequest) {
 	h.broadcastMemberJoined(room, req.UserFP, req.UserMode)
 }
 
-// handleAddToRoom adds a live user to an existing hub room with no event and no DB change.
-// Used on WS connect (Case 1) to slot the user into rooms already active in the hub.
+// handleAddToRoom slots a live user into a room on WS connect, loading it from the
+// DB if it is offline. No event and no DB change.
 // If there is a pending rotation:
 //   - and this user IS the key creator: re-sends the rotation WS directly to them.
 //   - and this user is a regular member: re-signals the key creator so they can include
 //     the newly online member in their key submission.
 func (h *Hub) handleAddToRoom(req AddToRoomRequest) {
-	room := h.getRoom(req.RoomID)
+	room := h.ensureRoomLoaded(req.RoomID)
 	if room == nil {
 		return
 	}
@@ -526,24 +526,6 @@ func (h *Hub) handleAddToRoom(req AddToRoomRequest) {
 			// they include this member in their encrypted key submission.
 			h.sendRotationToUser(creator, room)
 		}
-	}
-}
-
-// handleRestoreRoom creates a room entry in h.Rooms if it doesn't exist, then adds all
-// currently online members. If HasPendingRotation is set and the key creator is now online,
-// broadcasts the rotation WS so they can submit the pending epoch key.
-func (h *Hub) handleRestoreRoom(req RestoreRoomRequest) {
-	room, exists := h.Rooms[req.RoomID]
-	if !exists {
-		room = h.bringOnline(req.RoomID, req.RoomName, req.HostFP, req.KeyCreatorFP, req.Epoch, "restored on member connect")
-	}
-	h.addMembers(room, req.Members)
-	h.logg.Debug("room restored: member slots populated", zap.String("roomID", req.RoomID), zap.Int("totalMembers", len(req.Members)), zap.Int("onlineMembers", len(room.Users)), zap.Bool("hasPendingRotation", req.HasPendingRotation))
-
-	if req.HasPendingRotation && h.getUser(req.KeyCreatorFP) != nil {
-		// Key creator is now online — broadcast rotation so they can submit the epoch key.
-		// DB is already correct (epoch and key_creator_fp set), so no event needed.
-		h.broadcastRotation(room, false)
 	}
 }
 

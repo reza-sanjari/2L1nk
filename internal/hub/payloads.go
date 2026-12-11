@@ -90,16 +90,6 @@ type MemberKeyInfo struct {
 	Mode             models.UserMode
 }
 
-type RestoreRoomRequest struct {
-	RoomID             string
-	RoomName           string
-	HostFP             string
-	KeyCreatorFP       string
-	Epoch              int64
-	Members            []MemberKeyInfo // hub adds online members; all carry their X25519 key
-	HasPendingRotation bool            // true if current epoch has no key slots yet
-}
-
 type RemoveFromRoomRequest struct {
 	RoomID          string
 	MemberFP        string

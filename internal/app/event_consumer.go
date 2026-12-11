@@ -30,7 +30,7 @@ func startEventConsumer(
 				// Only emitted for hub-internal rotations (key creator disconnect reassignment).
 				// REST-triggered rotations update DB directly and do not emit this event.
 				payload := event.Payload.(hub.KeyRotationTriggeredPayload)
-				if err := roomSvc.UpdateEpochAndKeyCreator(payload.RoomID, payload.Epoch, payload.KeyCreatorFP); err != nil {
+				if err := roomSvc.SetKeyCreatorAtEpoch(payload.RoomID, payload.Epoch, payload.KeyCreatorFP); err != nil {
 					logg.Error("event consumer: failed to update epoch and key creator", zap.Error(err))
 				}
 

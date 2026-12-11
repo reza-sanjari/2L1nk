@@ -21,25 +21,7 @@ import (
 // Every member add must move the room to a new epoch: ten adds at once end at
 // epoch 10 with all ten members, never two adds sharing one epoch.
 func TestConcurrentAddsGetDistinctEpochs(t *testing.T) {
-	logg, err := logger.New(logger.Config{Level: "error", SuppressStdout: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	database, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
-
-	userRepo := infradb.NewUserRepository(database)
-	roomSvc := service.NewRoomService(infradb.NewRoomRepository(database), logg)
-	services := service.NewContainer(nil,
-		service.NewGateService(nil, nil, userRepo, logg),
-		roomSvc,
-		service.NewMessageService(infradb.NewMessageRepository(database), logg))
-	h := hub.New(nil, nil, logg)
-	go h.Run()
-	handler := NewHandler(services, h, nil, logg, nil)
+	handler, userRepo, roomSvc := newTestHandler(t)
 
 	addUser := func(fp string) {
 		if err := userRepo.Create(&infradb.UserRecord{Fingerprint: fp, PublicKey: "pk", X25519PublicKey: "xk", Username: fp, Mode: 1}); err != nil {
@@ -87,4 +69,28 @@ func TestConcurrentAddsGetDistinctEpochs(t *testing.T) {
 	if len(members) != n+1 {
 		t.Fatalf("members = %d, want %d", len(members), n+1)
 	}
+}
+
+// newTestHandler wires a Handler to a fresh temporary DB and a running hub.
+func newTestHandler(t *testing.T) (*Handler, *infradb.UserRepository, *service.RoomService) {
+	t.Helper()
+	logg, err := logger.New(logger.Config{Level: "error", SuppressStdout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+
+	userRepo := infradb.NewUserRepository(database)
+	roomSvc := service.NewRoomService(infradb.NewRoomRepository(database), logg)
+	services := service.NewContainer(nil,
+		service.NewGateService(nil, nil, userRepo, logg),
+		roomSvc,
+		service.NewMessageService(infradb.NewMessageRepository(database), logg))
+	h := hub.New(nil, nil, logg)
+	go h.Run()
+	return NewHandler(services, h, nil, logg, nil), userRepo, roomSvc
 }

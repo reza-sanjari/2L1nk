@@ -48,7 +48,6 @@ type Hub struct {
 	UnregisterUser     chan *User
 	JoinRoom           chan RoomMembersChangeRequest
 	AddToRoom          chan AddToRoomRequest
-	RestoreRoom        chan RestoreRoomRequest
 	RemoveFromRoom     chan RemoveFromRoomRequest
 	EpochKeysSubmitted chan EpochKeysSubmittedRequest
 	PurgeUserMessages  chan PurgeRequest
@@ -110,7 +109,6 @@ func New(s *session.Store, msgNonceStore *utils.NonceStore, logg *logger.Logger)
 		UnregisterUser:     make(chan *User),
 		JoinRoom:           make(chan RoomMembersChangeRequest),
 		AddToRoom:          make(chan AddToRoomRequest),
-		RestoreRoom:        make(chan RestoreRoomRequest),
 		RemoveFromRoom:     make(chan RemoveFromRoomRequest),
 		EpochKeysSubmitted: make(chan EpochKeysSubmittedRequest),
 		PurgeUserMessages:  make(chan PurgeRequest),
@@ -159,11 +157,6 @@ func (h *Hub) Run() {
 		case req := <-h.AddToRoom:
 			h.mu.Lock()
 			h.handleAddToRoom(req)
-			h.mu.Unlock()
-
-		case req := <-h.RestoreRoom:
-			h.mu.Lock()
-			h.handleRestoreRoom(req)
 			h.mu.Unlock()
 
 		case req := <-h.RemoveFromRoom:

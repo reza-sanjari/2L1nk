@@ -77,16 +77,9 @@ func (h *Handler) RemoveUserFromRoom(c echo.Context) error {
 	if memberFP == roomRecord.HostFP {
 		newHostFP = selectKeyCreatorAfterChange(roomID, "", memberFP, h.services.Room, h.hub)
 		if newHostFP == "" {
-			// Fallback: lex lowest remaining member from DB.
-			remaining, _ := h.services.Room.GetRoomMembers(roomID)
-			if len(remaining) > 0 {
-				newHostFP = remaining[0]
-				for _, fp := range remaining {
-					if fp < newHostFP {
-						newHostFP = fp
-					}
-				}
-			}
+			// Members remain (not the last), so empty means the member lookup failed.
+			h.logg.Error("remove user from room: failed to pick new host", zap.String("roomID", roomID))
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 		}
 		if err := h.services.Room.UpdateHostFP(roomID, newHostFP); err != nil {
 			h.logg.Error("remove user from room: failed to update host", zap.String("roomID", roomID), zap.Error(err))

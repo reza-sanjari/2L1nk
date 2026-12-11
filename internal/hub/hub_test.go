@@ -198,3 +198,30 @@ func TestRemovedMemberLeavesVoice(t *testing.T) {
 		t.Fatal("room stayed online with nobody in it")
 	}
 }
+
+// The key creator connecting to an offline room that still owes a key must
+// bring the room back and be asked for the key (the reconnect path in ws.go).
+func TestCreatorReconnectLoadsOfflineRoom(t *testing.T) {
+	logg, err := logger.New(logger.Config{Level: "error", SuppressStdout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(nil, nil, logg)
+	h.SetRoomLoader(func(id string) *LoadedRoom {
+		return &LoadedRoom{RoomID: id, Name: "g", HostFP: "k", KeyCreatorFP: "k", Epoch: 2, NeedsKey: true,
+			Members: []MemberKeyInfo{{FP: "a"}, {FP: "k"}}}
+	})
+	go h.Run()
+
+	k := testUser("k")
+	h.RegisterUser <- k
+	h.AddToRoom <- AddToRoomRequest{RoomID: "r1", User: k}
+	waitHub(h)
+
+	if h.GetRoom("r1") == nil {
+		t.Fatal("room was not brought online")
+	}
+	if !strings.Contains(queued(k), `"type":"room_key_rotation"`) {
+		t.Fatal("key creator was not asked for the owed key")
+	}
+}

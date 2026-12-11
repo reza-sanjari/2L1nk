@@ -199,6 +199,18 @@ func (r *RoomRepository) UpdateEpochAndKeyCreator(roomID string, epoch int64, ke
 	return nil
 }
 
+// SetKeyCreatorAtEpoch changes the key creator only while the room is still at
+// epoch, so a late hub event cannot undo a newer member change.
+func (r *RoomRepository) SetKeyCreatorAtEpoch(roomID string, epoch int64, keyCreatorFP string) error {
+	if _, err := r.db.Exec(
+		`UPDATE rooms SET key_creator_fp = ? WHERE id = ? AND current_epoch = ?`,
+		keyCreatorFP, roomID, epoch,
+	); err != nil {
+		return fmt.Errorf("set key creator at epoch: %w", err)
+	}
+	return nil
+}
+
 // KeySlotRecord represents a stored encrypted epoch key for one recipient.
 type KeySlotRecord struct {
 	RoomID       string

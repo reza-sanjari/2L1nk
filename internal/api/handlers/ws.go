@@ -116,38 +116,16 @@ func (h *Handler) Ws(c echo.Context) error {
 
 	h.hub.RegisterUser <- newUser
 
-	// Case 1a: slot this user into any hub rooms where they are a known member
-	// (present in MemberModes). Applies to all user modes — persistent users who
-	// briefly disconnected and ephemeral users whose key was retained in hub state
-	// are both re-slotted so future rotations can include them.
-	for _, roomID := range h.hub.GetMemberRooms(newUser.Fingerprint) {
-		h.hub.AddToRoom <- hub.AddToRoomRequest{RoomID: roomID, User: newUser}
-	}
-
-	// Case 1b: restore offline DB rooms where this user is the pending key creator,
-	// and re-slot into any online DB rooms not yet caught by Case 1a
-	// (e.g. rooms that went offline and were reloaded while user was away).
+	// Slot the user into their rooms that are online, and bring back offline rooms
+	// where they are the key creator (the hub asks them for a key still owed).
 	if dbRooms, err := h.services.Room.GetUserRooms(activeUser.PublicKeyFingerprint); err == nil {
 		for _, dbRoom := range dbRooms {
-			if h.hub.GetRoom(dbRoom.ID) != nil {
+			if dbRoom.KeyCreatorFP == activeUser.PublicKeyFingerprint || h.hub.GetRoom(dbRoom.ID) != nil {
 				h.hub.AddToRoom <- hub.AddToRoomRequest{RoomID: dbRoom.ID, User: newUser}
-			} else if dbRoom.KeyCreatorFP == activeUser.PublicKeyFingerprint {
-				hasPending, _ := h.services.Room.HasKeySlots(dbRoom.ID, dbRoom.CurrentEpoch)
-				hubMembers, err := h.services.Room.GetMembersWithPublicKeys(dbRoom.ID)
-				if err != nil {
-					continue
-				}
-				h.hub.RestoreRoom <- hub.RestoreRoomRequest{
-					RoomID:             dbRoom.ID,
-					RoomName:           dbRoom.Name,
-					HostFP:             dbRoom.HostFP,
-					KeyCreatorFP:       dbRoom.KeyCreatorFP,
-					Epoch:              dbRoom.CurrentEpoch,
-					Members:            hubMembers,
-					HasPendingRotation: !hasPending,
-				}
 			}
 		}
+	} else {
+		h.logg.Error("websocket: failed to load user rooms", zap.Error(err))
 	}
 
 	// start writer
